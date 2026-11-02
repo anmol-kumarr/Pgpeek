@@ -216,7 +216,7 @@ async function render() {
   $('#view').replaceWith(view);
   const seq = ++renderSeq;
   try {
-    const content = await VIEWS[tab]?.({ ...r, label });
+    const content = await VIEWS[tab]({ ...r, label });
     if (seq === renderSeq) {
       view.replaceChildren(...[content].flat().filter(Boolean));
       view.dispatchEvent(new Event('mounted'));
@@ -273,6 +273,37 @@ function grid(columns, rows, { onSort, sort, dir, actions, fks } = {}) {
       })))));
 }
 
+// ---------- tables ----------
+
+const tableKey = (r) => [r.db, r.schema, r.name].join('.');
+const browseState = (r) => (state.browse[tableKey(r)] ||= { offset: 0, limit: 50, sort: '', dir: 'asc', filters: [], search: '' });
+const target = (r) => ({ db: r.db, schema: r.schema, table: r.name });
+
+function rowParams(r, b) {
+  return { ...target(r), sort: b.sort, dir: b.dir, filters: JSON.stringify(b.filters), search: b.search };
+}
+
+async function browse(r) {
+  const b = browseState(r);
+  const data = await api('rows', { ...rowParams(r, b), limit: b.limit, offset: b.offset });
+  const page = (offset) => { b.offset = Math.max(0, offset); render(); };
+  const search = h('input', { type: 'search', placeholder: 'Search rows', value: b.search });
+  search.onkeydown = (e) => { if (e.key === 'Enter') { b.search = search.value; page(0); } };
+  const last = data.offset + data.rows.length;
+  return [
+    h('div', { class: 'bar' },
+      search,
+      h('div', { class: 'row pager' },
+        h('span', { class: 'muted' }, `${last} of ${data.total.toLocaleString()} · ${data.ms} ms`),
+        h('button', { disabled: b.offset === 0, onclick: () => page(b.offset - b.limit), title: 'Previous page' }, icon('left')),
+        h('button', { disabled: data.rows.length < b.limit, onclick: () => page(b.offset + b.limit), title: 'Next page' }, icon('right')))),
+    h('div', { class: 'scroll' }, grid(data.columns, data.rows, {
+      sort: b.sort, dir: b.dir,
+      onSort: (col) => { b.dir = b.sort === col && b.dir === 'asc' ? 'desc' : 'asc'; b.sort = col; page(0); },
+    })),
+  ];
+}
+
 // ---------- other tabs ----------
 
 const objectTable = (heads, rows, wrap = []) => h('table', null,
@@ -282,6 +313,8 @@ const objectTable = (heads, rows, wrap = []) => h('table', null,
 const section = (title, rows, build) => rows.length > 0 && [h('h3', null, title), build()];
 
 const VIEWS = {
+  Browse: browse,
+
   Overview(r) {
     const s = state.tree.find((x) => x.name === r.schema);
     if (!s) throw new Error('Schema not found');
