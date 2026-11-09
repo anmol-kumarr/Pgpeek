@@ -304,6 +304,12 @@ async function browse(r) {
   ];
 }
 
+// Table structure rarely changes, so paging does not fetch it again.
+function structure(r) {
+  const key = tableKey(r);
+  return (state.struct[key] ||= api('structure', target(r)).catch((e) => { delete state.struct[key]; throw e; }));
+}
+
 // ---------- other tabs ----------
 
 const objectTable = (heads, rows, wrap = []) => h('table', null,
@@ -314,6 +320,37 @@ const section = (title, rows, build) => rows.length > 0 && [h('h3', null, title)
 
 const VIEWS = {
   Browse: browse,
+
+  async Structure(r) {
+    const s = await structure(r);
+    return h('div', { class: 'scroll pad' },
+      objectTable(['#', 'Column', 'Type', 'Null', 'Default', 'Key', 'Comment'], s.columns.map((c, i) => [
+        String(i + 1), h('b', null, c.name), c.type, c.notnull ? 'NO' : 'YES',
+        c.generated ? `generated: ${c.default}` : c.identity ? 'identity' : c.default,
+        [s.pk.includes(c.name) && 'PK', s.fks.filter((f) => f.columns.includes(c.name)).map((f) => `→ ${f.table}`)].flat().filter(Boolean).join(' '),
+        c.comment,
+      ]), [4, 6]),
+      section('Indexes', s.indexes, () => objectTable(['Name', 'Definition', 'Size', 'Scans'],
+        s.indexes.map((i) => [i.name, i.def, bytes(i.size), String(i.scans)]), [1])),
+      section('Constraints', s.constraints, () => objectTable(['Name', 'Definition'], s.constraints.map((c) => [c.name, c.def]), [1])),
+      section('Referenced by', s.referencedBy, () => objectTable(['Table', 'Constraint', 'Definition'],
+        s.referencedBy.map((c) => [c.from, c.name, c.def]), [2])));
+  },
+
+  async Info(r) {
+    const s = await structure(r);
+    const size = (k) => k.endsWith('Bytes');
+    return h('div', { class: 'scroll pad' },
+      h('h3', null, 'Storage and activity'),
+      objectTable(['Property', 'Value'], Object.entries(s.stats).map(([k, v]) => [k, v == null ? '—' : size(k) ? bytes(v) : String(v)])),
+      section('Privileges', s.privileges, () => objectTable(['Role', 'Privileges'], s.privileges.map((p) => [p.grantee, p.privileges]), [1])));
+  },
+
+  async Definition(r) {
+    const text = await api('definition', r.kind === 'function' || r.kind === 'type'
+      ? { db: r.db, kind: r.kind, oid: r.name } : { ...target(r), kind: r.kind });
+    return h('div', { class: 'scroll pad' }, h('pre', null, text));
+  },
 
   Overview(r) {
     const s = state.tree.find((x) => x.name === r.schema);

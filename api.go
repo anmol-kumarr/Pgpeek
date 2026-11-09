@@ -33,6 +33,8 @@ func newAPI(db *DB, write bool, static fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/info", a.json(a.info))
 	mux.HandleFunc("GET /api/tree", a.json(a.tree))
 	mux.HandleFunc("GET /api/rows", a.json(a.rows))
+	mux.HandleFunc("GET /api/structure", a.json(a.structure))
+	mux.HandleFunc("GET /api/definition", a.json(a.definition))
 	return mux
 }
 
@@ -90,6 +92,22 @@ func (a *API) info(r *http.Request) (any, error) {
 
 func (a *API) tree(r *http.Request) (any, error) {
 	return a.db.jsonQuery(r.Context(), a.dbName(r), sqlTree)
+}
+
+func (a *API) structure(r *http.Request) (any, error) {
+	return a.db.jsonQuery(r.Context(), a.dbName(r), sqlStructure, relation(r))
+}
+
+func (a *API) definition(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	switch q.Get("kind") {
+	case "function":
+		return a.db.jsonQuery(r.Context(), a.dbName(r), sqlFunctionDef, q.Get("oid"))
+	case "type":
+		return a.db.jsonQuery(r.Context(), a.dbName(r), sqlTypeDef, q.Get("oid"))
+	default:
+		return a.db.jsonQuery(r.Context(), a.dbName(r), sqlViewDef, relation(r))
+	}
 }
 
 // meta is what is needed to build safe queries against one relation.
