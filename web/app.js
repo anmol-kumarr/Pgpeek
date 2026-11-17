@@ -276,38 +276,315 @@ function grid(columns, rows, { onSort, sort, dir, actions, fks } = {}) {
 // ---------- tables ----------
 
 const tableKey = (r) => [r.db, r.schema, r.name].join('.');
-const browseState = (r) => (state.browse[tableKey(r)] ||= { offset: 0, limit: 50, sort: '', dir: 'asc', filters: [], search: '' });
+const browseState = (r) => (state.browse[tableKey(r)] ||= { offset: 0, limit: 50, sort: '', dir: 'asc', filters: [], search: '', hidden: new Set() });
+// Unsaved edits, kept while paging and switching tables.
+const pendingFor = (r) => (state.pending[tableKey(r)] ||= { updates: new Map(), deletes: new Map(), inserts: [] });
+const changeCount = (p) => p.updates.size + p.deletes.size + p.inserts.length;
 const target = (r) => ({ db: r.db, schema: r.schema, table: r.name });
-
-function rowParams(r, b) {
-  return { ...target(r), sort: b.sort, dir: b.dir, filters: JSON.stringify(b.filters), search: b.search };
-}
-
-async function browse(r) {
-  const b = browseState(r);
-  const data = await api('rows', { ...rowParams(r, b), limit: b.limit, offset: b.offset });
-  const page = (offset) => { b.offset = Math.max(0, offset); render(); };
-  const search = h('input', { type: 'search', placeholder: 'Search rows', value: b.search });
-  search.onkeydown = (e) => { if (e.key === 'Enter') { b.search = search.value; page(0); } };
-  const last = data.offset + data.rows.length;
-  return [
-    h('div', { class: 'bar' },
-      search,
-      h('div', { class: 'row pager' },
-        h('span', { class: 'muted' }, `${last} of ${data.total.toLocaleString()} · ${data.ms} ms`),
-        h('button', { disabled: b.offset === 0, onclick: () => page(b.offset - b.limit), title: 'Previous page' }, icon('left')),
-        h('button', { disabled: data.rows.length < b.limit, onclick: () => page(b.offset + b.limit), title: 'Next page' }, icon('right')))),
-    h('div', { class: 'scroll' }, grid(data.columns, data.rows, {
-      sort: b.sort, dir: b.dir,
-      onSort: (col) => { b.dir = b.sort === col && b.dir === 'asc' ? 'desc' : 'asc'; b.sort = col; page(0); },
-    })),
-  ];
-}
 
 // Table structure rarely changes, so paging does not fetch it again.
 function structure(r) {
   const key = tableKey(r);
   return (state.struct[key] ||= api('structure', target(r)).catch((e) => { delete state.struct[key]; throw e; }));
+}
+
+function rowParams(r, b) {
+  return { ...target(r), sort: b.sort, dir: b.dir, filters: JSON.stringify(b.filters), search: b.search };
+}
+
+const OPS = ['=', '!=', '<', '>', '<=', '>=', 'like', 'ilike', 'is null', 'is not null'];
+
+async function browse(r) {
+  const b = browseState(r);
+  const [data, meta] = await Promise.all([
+    api('rows', { ...rowParams(r, b), limit: b.limit, offset: b.offset }),
+    r.kind === 'sequence' ? { columns: [], fks: [] } : structure(r),
+  ]);
+  const p = pendingFor(r);
+  const writable = state.info.write && r.kind === 'table';
+  const editable = writable && data.pk.length > 0;
+  const info = Object.fromEntries(meta.columns.map((c) => [c.name, c]));
+  const index = Object.fromEntries(data.columns.map((c, i) => [c.name, i]));
+  const shown = () => data.columns.filter((c) => !b.hidden.has(c.name));
+  const keyOf = (row) => Object.fromEntries(data.pk.map((c) => [c, cellText(row[index[c]])]));
+  const selected = new Set(); // row ids ticked on this page
+
+  // Single-column foreign keys become links to the referenced row.
+  const fks = {};
+  for (const f of meta.fks) {
+    if (f.columns.length !== 1) continue;
+    fks[f.columns[0]] = (value) => {
+      const to = { ...r, schema: f.schema, name: f.table, kind: 'table', tab: 'browse' };
+      Object.assign(browseState(to), { offset: 0, search: '', filters: [{ column: f.refColumns[0], op: '=', value }] });
+      go(to);
+    };
+  }
+
+  const holder = h('div', { class: 'scroll' });
+  const actions = h('div', { class: 'row' });
+  const error = h('div', { class: 'error', hidden: true });
+  const fail = (e) => { error.textContent = e.message; error.hidden = false; };
+
+  // ----- cell editing -----
+
+  function editor(td, col, current, commit) {
+    if (td.querySelector('.edit')) return;
+    const c = info[col.name];
+    let input;
+    if (c?.enum || col.type === 'boolean') {
+      const options = c?.enum || ['true', 'false'];
+      input = h('select', null, h('option', { value: '' }, '—'), options.map((v) => h('option', { value: v }, v)));
+      if (col.type === 'boolean' && current != null) current = /^t/.test(current) ? 'true' : 'false';
+    } else if (/json|xml|\[\]/.test(col.type) || String(current ?? '').length > 60 || String(current ?? '').includes('\n')) {
+      input = h('textarea', { rows: 4 });
+    } else {
+      input = h('input', { type: 'text' });
+    }
+    input.value = current ?? '';
+    const start = input.value;
+    let done = false;
+    const finish = (value, move) => {
+      if (done) return;
+      done = true;
+      commit(value);
+      draw();
+      if (move) {
+        const cells = [...holder.querySelectorAll('td[data-edit]')];
+        const at = cells.findIndex((el) => el.dataset.edit === td.dataset.edit);
+        cells[at + move]?.ondblclick();
+      }
+    };
+    // An untouched cell stays as it was (and NULL stays NULL).
+    const result = () => (input.value === start ? undefined : input.value);
+    input.onkeydown = (e) => {
+      if (e.key === 'Escape') finish(undefined);
+      else if (e.key === 'Tab') { e.preventDefault(); finish(result(), e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Enter' && (input.tagName !== 'TEXTAREA' || e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(result()); }
+    };
+    const nul = c && !c.notnull && h('button', { type: 'button', onmousedown: (e) => { e.preventDefault(); finish(null); } }, 'NULL');
+    const box = h('div', { class: 'edit' }, input, nul);
+    box.onfocusout = (e) => { if (!box.contains(e.relatedTarget)) finish(result()); };
+    td.replaceChildren(box);
+    input.focus();
+    input.select?.();
+  }
+
+  // ----- grid -----
+
+  function existingRow(row, n) {
+    const locked = !editable || data.pk.some((c) => typeof row[index[c]] === 'object');
+    const key = locked ? null : keyOf(row);
+    const id = key ? JSON.stringify(key) : String(n);
+    const update = p.updates.get(id);
+    const deleted = p.deletes.has(id);
+    const tick = editable && h('input', {
+      type: 'checkbox', checked: selected.has(id), disabled: locked || deleted,
+      onchange: (e) => { e.target.checked ? selected.add(id) : selected.delete(id); toolbar(); },
+    });
+
+    return h('tr', { class: deleted ? 'deleted' : '', 'data-id': id },
+      editable && h('td', { class: 'tick' }, tick),
+      shown().map((col) => {
+        const i = index[col.name];
+        const changed = update && col.name in update.values;
+        const v = changed ? update.values[col.name] : row[i];
+        const fk = fks[col.name];
+        let td;
+        if (fk && v !== null && !changed) {
+          td = h('td', { class: 'fk' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); fk(cellText(v)); } }, cellText(v)));
+        } else {
+          td = cell(v, col);
+        }
+        if (changed) td.classList.add('changed');
+        if (!locked && !deleted && !info[col.name]?.generated) {
+          td.dataset.edit = id + col.name;
+          td.title = 'Double-click to edit';
+          td.ondblclick = async () => {
+            let current = v;
+            // Long values are shortened in the grid: load the whole one first.
+            if (current !== null && typeof current === 'object') {
+              try {
+                const full = await api('row', { ...target(r), key: id });
+                current = full.rows[0][full.columns.findIndex((x) => x.name === col.name)];
+              } catch (e) { return fail(e); }
+            }
+            editor(td, col, current, (value) => {
+              if (value === undefined) return;
+              const u = p.updates.get(id) || { key, values: {} };
+              if (value === row[i]) delete u.values[col.name];
+              else u.values[col.name] = value;
+              Object.keys(u.values).length ? p.updates.set(id, u) : p.updates.delete(id);
+            });
+          };
+        }
+        return td;
+      }));
+  }
+
+  function newRow(values, n) {
+    return h('tr', { class: 'added' },
+      editable || writable ? h('td', { class: 'tick' }, h('button', { class: 'icon', title: 'Discard this record', onclick: () => { p.inserts.splice(n, 1); draw(); } }, icon('close'))) : null,
+      shown().map((col) => {
+        const set = col.name in values;
+        const td = set ? cell(values[col.name], col) : h('td', { class: 'null' }, info[col.name]?.default ? 'default' : 'NULL');
+        if (!info[col.name]?.generated) {
+          td.dataset.edit = 'new' + n + col.name;
+          td.ondblclick = () => editor(td, col, values[col.name], (value) => {
+            if (value !== undefined) values[col.name] = value;
+          });
+        }
+        return td;
+      }));
+  }
+
+  function draw() {
+    const columns = shown();
+    const all = h('input', {
+      type: 'checkbox',
+      onchange: (e) => {
+        selected.clear();
+        if (e.target.checked) data.rows.forEach((row) => selected.add(JSON.stringify(keyOf(row))));
+        draw();
+      },
+    });
+    all.checked = data.rows.length > 0 && selected.size === data.rows.length;
+    const { scrollTop, scrollLeft } = holder;
+    holder.replaceChildren(h('table', null,
+      h('thead', null, h('tr', null,
+        writable && h('th', { class: 'tick' }, editable && all),
+        columns.map((c) => h('th', {
+          class: 'sortable',
+          onclick: () => {
+            b.dir = b.sort === c.name && b.dir === 'asc' ? 'desc' : 'asc';
+            b.sort = c.name;
+            page(0);
+          },
+        }, data.pk.includes(c.name) && icon('key'), c.name, b.sort === c.name && icon(b.dir === 'desc' ? 'sortDown' : 'up'),
+        h('small', null, c.type))))),
+      h('tbody', null, p.inserts.map(newRow), data.rows.map(existingRow))));
+    Object.assign(holder, { scrollTop, scrollLeft });
+    toolbar();
+  }
+
+  // ----- toolbar -----
+
+  async function save() {
+    error.hidden = true;
+    const changes = [
+      ...[...p.deletes.values()].map((key) => ({ action: 'delete', key })),
+      ...[...p.updates.values()].map((u) => ({ action: 'update', key: u.key, values: u.values })),
+      ...p.inserts.map((values) => ({ action: 'insert', values })),
+    ];
+    try {
+      await api('change', null, { ...target(r), changes });
+      delete state.pending[tableKey(r)];
+      await render();
+    } catch (e) { fail(e); }
+  }
+
+  function toolbar() {
+    const n = changeCount(p);
+    actions.replaceChildren(...[
+      writable && h('button', { onclick: () => { p.inserts.unshift({}); draw(); holder.scrollTop = 0; } }, icon('plus'), 'Add record'),
+      selected.size > 0 && h('button', {
+        class: 'danger',
+        onclick: () => {
+          for (const id of selected) { p.deletes.set(id, JSON.parse(id)); p.updates.delete(id); }
+          selected.clear();
+          draw();
+        },
+      }, icon('trash'), `Delete ${selected.size}`),
+      selected.size > 0 && h('button', {
+        onclick: () => {
+          for (const row of data.rows) {
+            if (!selected.has(JSON.stringify(keyOf(row)))) continue;
+            const copy = {};
+            data.columns.forEach((c, i) => {
+              const def = info[c.name];
+              const auto = def.identity || def.generated || /^nextval\(/.test(def.default || '');
+              if (!auto && typeof row[i] !== 'object') copy[c.name] = row[i];
+              else if (!auto && row[i] === null) copy[c.name] = null;
+            });
+            p.inserts.push(copy);
+          }
+          selected.clear();
+          draw();
+        },
+      }, icon('copy'), 'Duplicate'),
+      n > 0 && h('button', { class: 'primary', onclick: save }, `Save ${n} change${n > 1 ? 's' : ''}`),
+      n > 0 && h('button', { onclick: () => { delete state.pending[tableKey(r)]; render(); } }, 'Discard'),
+    ].filter(Boolean));
+  }
+
+  const page = (offset) => { b.offset = Math.max(0, offset); render(); };
+
+  const search = h('input', { type: 'search', placeholder: 'Search rows', value: b.search });
+  search.onkeydown = (e) => { if (e.key === 'Enter') { b.search = search.value; page(0); } };
+  search.onsearch = () => { if (search.value !== b.search) { b.search = search.value; page(0); } };
+
+  const panel = h('div', { class: 'panel', hidden: true });
+  const toggle = (name, build) => () => {
+    const open = panel.dataset.name !== name || panel.hidden;
+    panel.hidden = !open;
+    panel.dataset.name = name;
+    if (open) panel.replaceChildren(build());
+  };
+
+  const filterForm = () => {
+    const rows = h('div');
+    const fields = [];
+    const add = (f = { column: data.columns[0].name, op: '=', value: '' }) => {
+      const column = h('select', null, data.columns.map((c) => h('option', { value: c.name, selected: c.name === f.column }, c.name)));
+      const op = h('select', null, OPS.map((o) => h('option', { value: o, selected: o === f.op }, o)));
+      const value = h('input', { type: 'text', value: f.value, placeholder: 'value' });
+      const field = { column, op, value };
+      const line = h('div', { class: 'row' }, column, op, value,
+        h('button', { type: 'button', class: 'icon', onclick: () => { fields.splice(fields.indexOf(field), 1); line.remove(); } }, icon('close')));
+      fields.push(field);
+      rows.append(line);
+    };
+    (b.filters.length ? b.filters : [undefined]).forEach((f) => add(f));
+    return h('form', {
+      onsubmit: (e) => {
+        e.preventDefault();
+        b.filters = fields.map((f) => ({ column: f.column.value, op: f.op.value, value: f.value.value }));
+        page(0);
+      },
+    }, rows, h('div', { class: 'row' },
+      h('button', { type: 'button', onclick: () => add() }, icon('plus'), 'Condition'),
+      h('button', { class: 'primary', type: 'submit' }, 'Apply'),
+      h('button', { type: 'button', onclick: () => { b.filters = []; page(0); } }, 'Clear')));
+  };
+
+  const columnList = () => h('div', { class: 'columns' }, data.columns.map((c) => h('label', null,
+    h('input', {
+      type: 'checkbox', checked: !b.hidden.has(c.name),
+      onchange: (e) => { e.target.checked ? b.hidden.delete(c.name) : b.hidden.add(c.name); draw(); },
+    }), ' ' + c.name)));
+
+  const total = data.exact ? data.total.toLocaleString() : (data.total > 100000 && b.filters.length + b.search.length ? 'over 100,000' : '~' + data.total.toLocaleString());
+  const last = data.offset + data.rows.length;
+  const more = data.exact ? last < data.total : data.rows.length === data.limit;
+
+  draw();
+  return [
+    h('div', { class: 'bar' },
+      h('button', { onclick: toggle('filters', filterForm) }, icon('filter'), b.filters.length ? `Filters (${b.filters.length})` : 'Filters'),
+      h('button', { onclick: toggle('columns', columnList) }, icon('columns'), 'Columns'),
+      search,
+      actions,
+      h('div', { class: 'row pager' },
+      h('span', { class: 'muted' }, `${data.rows.length ? `${data.offset + 1}–${last}` : '0'} of ${total} · ${data.ms} ms`),
+      h('select', { onchange: (e) => { b.limit = Number(e.target.value); page(0); } },
+        [25, 50, 100, 250, 500].map((n) => h('option', { value: n, selected: n === b.limit }, `${n} rows`))),
+      h('button', { disabled: b.offset === 0, onclick: () => page(b.offset - b.limit), title: 'Previous page' }, icon('left')),
+      h('button', { disabled: !more, onclick: () => page(b.offset + b.limit), title: 'Next page' }, icon('right')),
+      h('button', { title: 'Reload', onclick: () => render() }, icon('refresh')))),
+    panel,
+    error,
+    writable && !editable && h('div', { class: 'bar muted' }, 'No primary key: records can be added, but not edited or deleted here. Use the SQL tab.'),
+    holder,
+  ];
 }
 
 // ---------- other tabs ----------
@@ -378,6 +655,7 @@ async function start() {
   $('#find').oninput = renderTree;
   $('#refresh').replaceChildren(icon('refresh'));
   $('#refresh').onclick = () => { state.treeDb = null; state.struct = {}; render(); };
+  window.onbeforeunload = () => (Object.values(state.pending).some(changeCount) ? true : undefined);
   window.onhashchange = () => { $('#dialog').close(); render(); };
   if (!location.hash) {
     history.replaceState(null, '', href({ db: state.info.current, schema: 'public' }));

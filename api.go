@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"slices"
 	"strconv"
@@ -33,8 +35,10 @@ func newAPI(db *DB, write bool, static fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/info", a.json(a.info))
 	mux.HandleFunc("GET /api/tree", a.json(a.tree))
 	mux.HandleFunc("GET /api/rows", a.json(a.rows))
+	mux.HandleFunc("GET /api/row", a.json(a.row))
 	mux.HandleFunc("GET /api/structure", a.json(a.structure))
 	mux.HandleFunc("GET /api/definition", a.json(a.definition))
+	mux.HandleFunc("POST /api/change", a.json(a.change))
 	return mux
 }
 
@@ -258,4 +262,140 @@ func (a *API) rows(r *http.Request) (any, error) {
 		out["ms"] = time.Since(start).Milliseconds()
 	}
 	return out, err
+}
+
+// keyWhere matches exactly one row by primary key.
+func keyWhere(m meta, key map[string]*string, args []any) (string, []any, error) {
+	if len(m.pk) == 0 {
+		return "", nil, errors.New("this table has no primary key, so a single row cannot be identified")
+	}
+	var conds []string
+	for _, c := range m.pk {
+		v := key[c]
+		if v == nil {
+			return "", nil, fmt.Errorf("missing key column %q", c)
+		}
+		args = append(args, *v)
+		conds = append(conds, fmt.Sprintf("%s = $%d", ident(c), len(args)))
+	}
+	return " where " + strings.Join(conds, " and "), args, nil
+}
+
+// row returns one row with untruncated values.
+func (a *API) row(r *http.Request) (any, error) {
+	ctx, name, rel := r.Context(), a.dbName(r), relation(r)
+	var key map[string]*string
+	if err := json.Unmarshal([]byte(r.URL.Query().Get("key")), &key); err != nil {
+		return nil, err
+	}
+	var res *Result
+	err := a.db.tx(ctx, name, false, func(tx pgx.Tx) error {
+		m, err := loadMeta(ctx, tx, rel)
+		if err != nil {
+			return err
+		}
+		where, args, err := keyWhere(m, key, nil)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "select * from "+rel+where, append([]any{textResults}, args...)...)
+		if err != nil {
+			return err
+		}
+		res, _, err = collect(rows, 1, 0)
+		if err == nil && len(res.Rows) == 0 {
+			err = errors.New("row not found")
+		}
+		return err
+	})
+	return res, err
+}
+
+func readBody(r *http.Request, v any) error {
+	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
+		return errors.New("expected a JSON body")
+	}
+	return json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(v)
+}
+
+type rowChange struct {
+	Action string
+	Key    map[string]*string
+	Values map[string]*string // nil = NULL; absent = default
+}
+
+// change applies a batch of edits in one transaction: all are saved, or none.
+func (a *API) change(r *http.Request) (any, error) {
+	if !a.write {
+		return nil, errors.New("read-only mode: restart pgpeek without --read-only to change data")
+	}
+	var req struct {
+		DB, Schema, Table string
+		Changes           []rowChange
+	}
+	if err := readBody(r, &req); err != nil {
+		return nil, err
+	}
+	ctx := r.Context()
+	rel := pgx.Identifier{req.Schema, req.Table}.Sanitize()
+	err := a.db.tx(ctx, req.DB, true, func(tx pgx.Tx) error {
+		m, err := loadMeta(ctx, tx, rel)
+		if err != nil {
+			return err
+		}
+		for _, c := range req.Changes {
+			if err := apply(ctx, tx, rel, m, c); err != nil {
+				return fmt.Errorf("could not %s row, nothing was saved: %w", c.Action, err)
+			}
+		}
+		return nil
+	})
+	return map[string]bool{"ok": err == nil}, err
+}
+
+func apply(ctx context.Context, tx pgx.Tx, rel string, m meta, c rowChange) error {
+	var cols, marks, sets []string
+	var args []any
+	for _, name := range m.columns {
+		v, ok := c.Values[name]
+		if !ok {
+			continue
+		}
+		args = append(args, v)
+		cols = append(cols, ident(name))
+		marks = append(marks, fmt.Sprintf("$%d", len(args)))
+		sets = append(sets, fmt.Sprintf("%s = $%d", ident(name), len(args)))
+	}
+	var sql, where string
+	var err error
+	switch c.Action {
+	case "insert":
+		sql = "insert into " + rel + " default values"
+		if len(cols) > 0 {
+			sql = fmt.Sprintf("insert into %s (%s) values (%s)", rel, strings.Join(cols, ", "), strings.Join(marks, ", "))
+		}
+	case "update":
+		if len(sets) == 0 {
+			return nil
+		}
+		if where, args, err = keyWhere(m, c.Key, args); err != nil {
+			return err
+		}
+		sql = "update " + rel + " set " + strings.Join(sets, ", ") + where
+	case "delete":
+		if where, args, err = keyWhere(m, c.Key, nil); err != nil {
+			return err
+		}
+		sql = "delete from " + rel + where
+	default:
+		return errors.New("unknown action")
+	}
+	tag, err := tx.Exec(ctx, sql, args...)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("expected to change 1 row, would change %d", tag.RowsAffected())
+	}
+	return nil
 }
