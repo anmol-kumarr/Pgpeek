@@ -629,6 +629,69 @@ const VIEWS = {
     return h('div', { class: 'scroll pad' }, h('pre', null, text));
   },
 
+  SQL(r) {
+    const quote = (s) => '"' + s.replaceAll('"', '""') + '"';
+    const template = ['table', 'view', 'matview', 'foreign', 'sequence'].includes(r.kind)
+      ? `select * from ${quote(r.schema)}.${quote(r.name)} limit 100;` : null;
+    const editor = h('textarea', { id: 'sql', spellcheck: 'false' });
+    editor.value = state.sql;
+    const out = h('div', { class: 'scroll' });
+    const status = h('span', { class: 'muted' });
+    let result = null;
+    const history = () => JSON.parse(localStorage.getItem('pgpeek.history') || '[]');
+    const past = h('select', { onchange: () => { if (past.value) { editor.value = history()[past.value]; editor.oninput(); } past.value = ''; } });
+    const listHistory = () => past.replaceChildren(h('option', { value: '' }, 'History'),
+      ...history().map((q, i) => h('option', { value: i }, q.replace(/\s+/g, ' ').slice(0, 80))));
+
+    const run = async (prefix = '', readOnly = false) => {
+      // Run the selection if there is one.
+      const sql = editor.value.slice(editor.selectionStart, editor.selectionEnd).trim() || editor.value.trim();
+      if (!sql) return;
+      status.textContent = 'Running…';
+      try {
+        const d = await api('query', null, { db: r.db, sql: prefix + sql, readOnly });
+        localStorage.setItem('pgpeek.history', JSON.stringify([sql, ...history().filter((q) => q !== sql)].slice(0, 50)));
+        listHistory();
+        result = d.columns ? d : null;
+        download.disabled = !result;
+        status.textContent = `${d.command} · ${d.ms} ms${d.truncated ? ' · showing first 1,000 rows' : ''}`;
+        if (!d.columns) out.replaceChildren(h('div', { class: 'pad muted' }, 'Done.'));
+        else if (prefix) out.replaceChildren(h('pre', { class: 'pad' }, d.rows.map((row) => cellText(row[0])).join('\n')));
+        else out.replaceChildren(grid(d.columns, d.rows));
+        // The statement may have changed tables.
+        if (!readOnly && state.info.write && /\b(create|alter|drop)\b/i.test(sql)) { state.struct = {}; await loadTree(); }
+      } catch (e) {
+        status.textContent = '';
+        out.replaceChildren(h('div', { class: 'error' }, e.message));
+      }
+    };
+
+    const download = h('button', {
+      disabled: true,
+      onclick: () => {
+        const esc = (v) => (v === null ? '' : /[",\n\r]/.test(cellText(v)) ? '"' + cellText(v).replaceAll('"', '""') + '"' : cellText(v));
+        const csv = [result.columns.map((c) => esc(c.name)), ...result.rows.map((row) => row.map(esc))].map((l) => l.join(',')).join('\n');
+        h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'result.csv' }).click();
+      },
+    }, icon('download'), 'CSV');
+    listHistory();
+    editor.oninput = () => { state.sql = editor.value; localStorage.setItem('pgpeek.sql', state.sql); };
+    editor.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); run(); } };
+    return [
+      editor,
+      h('div', { class: 'bar' },
+        h('button', { class: 'primary', onclick: () => run() }, icon('play'), 'Run', h('kbd', null, '⌘ Enter')),
+        h('button', { onclick: () => run('explain ', true) }, 'Explain'),
+        // Read-only, so that analysing a write can never apply it.
+        h('button', { onclick: () => run('explain (analyze, buffers) ', true) }, 'Analyze'),
+        past,
+        template && h('button', { onclick: () => { editor.value = template; editor.oninput(); run(); } }, `Select from ${r.name}`),
+        download,
+        h('span', { class: 'grow' }), status),
+      out,
+    ];
+  },
+
   Overview(r) {
     const s = state.tree.find((x) => x.name === r.schema);
     if (!s) throw new Error('Schema not found');

@@ -38,6 +38,7 @@ func newAPI(db *DB, write bool, static fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/row", a.json(a.row))
 	mux.HandleFunc("GET /api/structure", a.json(a.structure))
 	mux.HandleFunc("GET /api/definition", a.json(a.definition))
+	mux.HandleFunc("POST /api/query", a.json(a.query))
 	mux.HandleFunc("POST /api/change", a.json(a.change))
 	return mux
 }
@@ -398,4 +399,99 @@ func apply(ctx context.Context, tx pgx.Tx, rel string, m meta, c rowChange) erro
 		return fmt.Errorf("expected to change 1 row, would change %d", tag.RowsAffected())
 	}
 	return nil
+}
+
+// query runs SQL from the editor. Read-only mode sends one statement inside a
+// read-only transaction. Write mode runs the script as psql would.
+func (a *API) query(r *http.Request) (any, error) {
+	var req struct {
+		DB, SQL  string
+		ReadOnly bool
+	}
+	if err := readBody(r, &req); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), a.db.timeout+5*time.Second)
+	defer cancel()
+	p, err := a.db.pool(ctx, req.DB)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := p.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The user's SQL may change session settings, so never reuse the connection.
+	raw := conn.Hijack()
+	defer raw.Close(context.Background())
+
+	setup := fmt.Sprintf("set statement_timeout = %d", a.db.timeout.Milliseconds())
+	if _, err := raw.Exec(ctx, setup); err != nil {
+		return nil, err
+	}
+	start := time.Now()
+	var res *Result
+	var oids []uint32
+
+	if a.write && !req.ReadOnly {
+		mrr := raw.PgConn().Exec(ctx, req.SQL)
+		for mrr.NextResult() {
+			rr := mrr.ResultReader()
+			cur := &Result{Rows: [][]any{}}
+			var ids []uint32
+			for _, f := range rr.FieldDescriptions() {
+				cur.Columns = append(cur.Columns, Column{Name: f.Name})
+				ids = append(ids, f.DataTypeOID)
+			}
+			for rr.NextRow() {
+				if len(cur.Rows) == sqlCap {
+					cur.Truncated = true
+					continue // drain, so the whole script still runs
+				}
+				row := make([]any, len(rr.Values()))
+				for i, v := range rr.Values() {
+					row[i] = clip(v, cellLimit*10)
+				}
+				cur.Rows = append(cur.Rows, row)
+			}
+			tag, err := rr.Close()
+			if err != nil {
+				break
+			}
+			cur.Command = tag.String()
+			res, oids = cur, ids
+		}
+		if err := mrr.Close(); err != nil {
+			return nil, err
+		}
+		if res == nil {
+			res = &Result{Rows: [][]any{}}
+		}
+	} else {
+		tx, err := raw.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback(context.Background())
+		rows, err := tx.Query(ctx, req.SQL, textResults)
+		if err != nil {
+			return nil, err
+		}
+		if res, oids, err = collect(rows, sqlCap, cellLimit*10); err != nil {
+			return nil, err
+		}
+	}
+	ms := time.Since(start).Milliseconds()
+
+	if len(oids) > 0 {
+		if err := a.db.tx(ctx, req.DB, false, func(tx pgx.Tx) error {
+			return a.db.nameTypes(ctx, tx, req.DB, res, oids)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{
+		"columns": res.Columns, "rows": res.Rows, "command": res.Command,
+		"truncated": res.Truncated, "ms": ms,
+	}, nil
 }
