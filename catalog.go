@@ -82,6 +82,23 @@ select json_build_object(
       'lastVacuum', greatest(s.last_vacuum, s.last_autovacuum), 'lastAnalyze', greatest(s.last_analyze, s.last_autoanalyze))
     from t join pg_class c on c.oid = t.oid left join pg_stat_all_tables s on s.relid = c.oid))`
 
+// Schema diagram: every table with its columns and foreign keys.
+const sqlDiagram = `
+with rel as (
+  select c.oid, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = $1 and c.relkind in ('r', 'p') and not c.relispartition
+)
+select json_build_object(
+ 'tables', (select coalesce(json_agg(json_build_object('name', rel.relname, 'columns',
+      (select coalesce(json_agg(json_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod),
+          'pk', exists (select 1 from pg_index i where i.indrelid = rel.oid and i.indisprimary and a.attnum = any(i.indkey::int2[])),
+          'fk', exists (select 1 from pg_constraint k where k.conrelid = rel.oid and k.contype = 'f' and a.attnum = any(k.conkey))
+        ) order by a.attnum), '[]')
+         from pg_attribute a where a.attrelid = rel.oid and a.attnum > 0 and not a.attisdropped)) order by rel.relname), '[]') from rel),
+ 'links', (select coalesce(json_agg(json_build_object('from', a.relname, 'to', b.relname,
+      'column', (select attname from pg_attribute where attrelid = a.oid and attnum = k.conkey[1]))), '[]')
+    from pg_constraint k join rel a on a.oid = k.conrelid join rel b on b.oid = k.confrelid where k.contype = 'f'))`
+
 const sqlViewDef = `select to_json(case c.relkind when 'v' then 'CREATE VIEW ' else 'CREATE MATERIALIZED VIEW ' end
   || $1::text || E' AS\n' || pg_get_viewdef(c.oid, true))
   from pg_class c where c.oid = $1::text::regclass`

@@ -207,7 +207,7 @@ async function render() {
   ].flat().filter(Boolean));
   document.title = (label || r.schema || r.db) + ' · pgpeek';
 
-  const tabs = tabsFor(r.kind).filter((t) => VIEWS[t]);
+  const tabs = tabsFor(r.kind);
   const tab = tabs.find((t) => t.toLowerCase() === r.tab) || tabs[0];
   $('#tabs').replaceChildren(...tabs.map((t) =>
     h('a', { href: href({ ...r, tab: t.toLowerCase() }), class: t === tab ? 'sel' : '' }, t)));
@@ -629,6 +629,15 @@ const VIEWS = {
     return h('div', { class: 'scroll pad' }, h('pre', null, text));
   },
 
+  Export(r) {
+    const b = browseState(r);
+    const link = (format) => h('a', { href: '/api/export?' + new URLSearchParams({ ...rowParams(r, b), format }), download: '' },
+      h('button', null, `Download ${format.toUpperCase()}`));
+    return h('div', { class: 'pad' },
+      h('p', null, b.filters.length || b.search ? 'Exports the rows matching your current search.' : 'Exports every row.'),
+      h('div', { class: 'row' }, link('csv'), link('json')));
+  },
+
   SQL(r) {
     const quote = (s) => '"' + s.replaceAll('"', '""') + '"';
     const template = ['table', 'view', 'matview', 'foreign', 'sequence'].includes(r.kind)
@@ -704,7 +713,93 @@ const VIEWS = {
       ])));
   },
 
+  Diagram,
 };
+
+// ---------- schema diagram ----------
+
+async function Diagram(r) {
+  const d = await api('diagram', { db: r.db, schema: r.schema });
+  if (!d.tables.length) return h('div', { class: 'pad muted' }, 'No tables in this schema.');
+
+  // Put referenced tables to the left of the tables that point at them.
+  const level = Object.fromEntries(d.tables.map((t) => [t.name, 0]));
+  for (let pass = 0; pass < 6; pass++) {
+    for (const l of d.links) {
+      if (l.from !== l.to) level[l.from] = Math.max(level[l.from], Math.min(level[l.to] + 1, 6));
+    }
+  }
+  const linked = new Set(d.links.flatMap((l) => [l.from, l.to]));
+
+  const canvas = h('div', { class: 'diagram' });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  canvas.append(svg);
+
+  const cards = {};
+  const columns = [];
+  let col = -1, y = 0, previous = null;
+  const ordered = [...d.tables].sort((a, b) =>
+    (linked.has(b.name) - linked.has(a.name)) || level[a.name] - level[b.name] || a.name.localeCompare(b.name));
+  for (const t of ordered) {
+    const height = 30 + t.columns.length * 19;
+    const group = linked.has(t.name) ? level[t.name] : 'loose';
+    if (group !== previous || y + height > 1400) { col++; y = 16; previous = group; }
+    const el = h('div', { class: 'card', style: `left:${16 + col * 290}px;top:${y}px` },
+      h('h4', { title: 'Drag to move, double-click to browse' }, t.name),
+      t.columns.map((c) => h('div', { class: [c.pk && 'pk', c.fk && 'fk'].filter(Boolean).join(' '), 'data-col': c.name },
+        h('span', null, c.name), h('span', null, c.type))));
+    cards[t.name] = el;
+    columns.push(el);
+    y += height + 18;
+  }
+  canvas.append(...columns);
+
+  const paths = d.links.map((l) => {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    svg.append(p);
+    return { ...l, p };
+  });
+
+  const draw = () => {
+    for (const { from, to, column, p } of paths) {
+      const a = cards[from], b = cards[to];
+      const right = a.offsetLeft > b.offsetLeft;
+      const x1 = a.offsetLeft + (right ? 0 : a.offsetWidth);
+      const x2 = b.offsetLeft + (right ? b.offsetWidth : 0);
+      // Start at the foreign key column, end at the referenced table's title.
+      const fk = [...a.children].find((el) => el.dataset.col === column);
+      const y1 = a.offsetTop + (fk ? fk.offsetTop + 10 : 14), y2 = b.offsetTop + 14;
+      const bend = right ? -60 : 60;
+      p.setAttribute('d', `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`);
+    }
+    const w = Math.max(...columns.map((c) => c.offsetLeft + c.offsetWidth)) + 40;
+    const height = Math.max(...columns.map((c) => c.offsetTop + c.offsetHeight)) + 40;
+    canvas.style.width = w + 'px';
+    canvas.style.height = height + 'px';
+  };
+
+  for (const [name, el] of Object.entries(cards)) {
+    el.onmouseenter = () => paths.forEach((l) => l.p.classList.toggle('hot', l.from === name || l.to === name));
+    el.onmouseleave = () => paths.forEach((l) => l.p.classList.remove('hot'));
+    const title = el.firstChild;
+    title.ondblclick = () => go({ kind: 'table', name, tab: 'browse' });
+    title.onpointerdown = (e) => {
+      const dx = e.clientX - el.offsetLeft, dy = e.clientY - el.offsetTop;
+      title.setPointerCapture(e.pointerId);
+      title.onpointermove = (m) => {
+        el.style.left = Math.max(0, m.clientX - dx) + 'px';
+        el.style.top = Math.max(0, m.clientY - dy) + 'px';
+        draw();
+      };
+      title.onpointerup = () => { title.onpointermove = null; };
+    };
+  }
+
+  const scroller = h('div', { class: 'scroll' }, canvas);
+  // Cards can only be measured once they are in the page.
+  requestAnimationFrame(draw);
+  return scroller;
+}
 
 // ---------- start ----------
 

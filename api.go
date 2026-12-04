@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,7 +38,9 @@ func newAPI(db *DB, write bool, static fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/rows", a.json(a.rows))
 	mux.HandleFunc("GET /api/row", a.json(a.row))
 	mux.HandleFunc("GET /api/structure", a.json(a.structure))
+	mux.HandleFunc("GET /api/diagram", a.json(a.diagram))
 	mux.HandleFunc("GET /api/definition", a.json(a.definition))
+	mux.HandleFunc("GET /api/export", a.export)
 	mux.HandleFunc("POST /api/query", a.json(a.query))
 	mux.HandleFunc("POST /api/change", a.json(a.change))
 	return mux
@@ -101,6 +104,10 @@ func (a *API) tree(r *http.Request) (any, error) {
 
 func (a *API) structure(r *http.Request) (any, error) {
 	return a.db.jsonQuery(r.Context(), a.dbName(r), sqlStructure, relation(r))
+}
+
+func (a *API) diagram(r *http.Request) (any, error) {
+	return a.db.jsonQuery(r.Context(), a.dbName(r), sqlDiagram, r.URL.Query().Get("schema"))
 }
 
 func (a *API) definition(r *http.Request) (any, error) {
@@ -494,4 +501,78 @@ func (a *API) query(r *http.Request) (any, error) {
 		"columns": res.Columns, "rows": res.Rows, "command": res.Command,
 		"truncated": res.Truncated, "ms": ms,
 	}, nil
+}
+
+// export streams the whole (filtered) relation as CSV or JSON.
+func (a *API) export(w http.ResponseWriter, r *http.Request) {
+	ctx, name, rel := r.Context(), a.dbName(r), relation(r)
+	q := r.URL.Query()
+	asJSON := q.Get("format") == "json"
+	started := false
+
+	err := a.db.tx(ctx, name, false, func(tx pgx.Tx) error {
+		// Exports may legitimately run long.
+		if _, err := tx.Exec(ctx, "set local statement_timeout = 0"); err != nil {
+			return err
+		}
+		m, err := loadMeta(ctx, tx, rel)
+		if err != nil {
+			return err
+		}
+		where, order, args, err := clauses(r, m)
+		if err != nil {
+			return err
+		}
+		sql := "select * from " + rel + where + order
+		if asJSON {
+			sql = "select row_to_json(x) from (" + sql + ") x"
+		}
+		rows, err := tx.Query(ctx, sql, append([]any{textResults}, args...)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		ext, ct := "csv", "text/csv; charset=utf-8"
+		if asJSON {
+			ext, ct = "json", "application/json"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Disposition",
+			mime.FormatMediaType("attachment", map[string]string{"filename": q.Get("table") + "." + ext}))
+		started = true
+
+		if asJSON {
+			io.WriteString(w, "[")
+			for i := 0; rows.Next(); i++ {
+				if i > 0 {
+					io.WriteString(w, ",\n")
+				}
+				w.Write(rows.RawValues()[0])
+			}
+			if rows.Err() == nil {
+				io.WriteString(w, "]\n")
+			}
+		} else {
+			cw := csv.NewWriter(w)
+			cw.Write(m.columns)
+			rec := make([]string, len(m.columns))
+			for rows.Next() {
+				for i, v := range rows.RawValues() {
+					rec[i] = string(v)
+				}
+				if err := cw.Write(rec); err != nil {
+					return err
+				}
+			}
+			cw.Flush()
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		if started {
+			panic(http.ErrAbortHandler) // make the download fail visibly
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	}
 }
