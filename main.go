@@ -19,14 +19,19 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/term"
 )
 
 //go:embed web
 var webFiles embed.FS
 
 const usage = `Usage:
+  pgpeek                        asks for the database URL
   pgpeek [flags] "postgresql://user:password@host/dbname?sslmode=require"
   DATABASE_URL=... pgpeek [flags]
+
+Quote a URL given on the command line: the shell treats & and ? specially.
 
 Flags:
 `
@@ -37,7 +42,9 @@ func main() {
 	flag.Bool("write", true, "allow changes (the default)")
 	noOpen := flag.Bool("no-open", false, "do not open the browser")
 	timeout := flag.Duration("timeout", 30*time.Second, "statement timeout")
+	showVersion := flag.Bool("version", false, "print the version")
 	flag.Usage = func() {
+		banner()
 		fmt.Fprint(os.Stderr, usage)
 		flag.PrintDefaults()
 	}
@@ -55,12 +62,29 @@ func main() {
 		args = args[1:]
 	}
 
+	if *showVersion {
+		fmt.Println("pgpeek " + version)
+		return
+	}
 	url := os.Getenv("DATABASE_URL")
 	if len(positional) > 0 {
 		url = positional[0]
 	}
-	if url == "" || len(positional) > 1 {
+	if len(positional) > 1 {
 		flag.Usage()
+		os.Exit(2)
+	}
+
+	banner()
+	if url == "" && isTerm && term.IsTerminal(int(os.Stdin.Fd())) {
+		var err error
+		if url, err = askURL(); err != nil {
+			fatal("Could not read the URL", err)
+		}
+	}
+	if url == "" {
+		fmt.Fprint(os.Stderr, usage)
+		flag.PrintDefaults()
 		os.Exit(2)
 	}
 
@@ -69,15 +93,26 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	start := time.Now()
+	stopSpin := spin("Connecting to " + redact(url))
 	db, err := openDB(ctx, url, *timeout)
+	var info session
+	if err == nil {
+		err = db.describe(ctx, &info)
+	}
+	stopSpin()
+	if ctx.Err() != nil {
+		return
+	}
 	if err != nil {
-		log.Fatalf("cannot connect: %v", err)
+		fatal("Cannot connect", err)
 	}
 	defer db.Close()
+	info.took, info.write = time.Since(start), write
 
 	ln, err := listen(*port)
 	if err != nil {
-		log.Fatalf("cannot listen: %v", err)
+		fatal("Cannot listen", err)
 	}
 
 	static, _ := fs.Sub(webFiles, "web")
@@ -87,10 +122,12 @@ func main() {
 	}
 
 	addr := "http://localhost:" + strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
-	fmt.Printf("pgpeek  %s\nPress Ctrl+C to stop.\n", addr)
+	info.url = addr
+	panel(info)
 	if !*noOpen {
 		openBrowser(addr)
 	}
+	commands(addr, stop)
 
 	go func() {
 		<-ctx.Done()
@@ -101,6 +138,7 @@ func main() {
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	fmt.Println("\n  " + dim("Stopped."))
 }
 
 // listen binds to loopback only, trying a few ports after the preferred one.

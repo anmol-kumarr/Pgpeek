@@ -88,6 +88,17 @@ func (d *DB) Close() {
 	}
 }
 
+// describe collects what the terminal status panel shows.
+func (d *DB) describe(ctx context.Context, s *session) error {
+	s.database, s.host = d.name, d.base.ConnConfig.Host
+	return d.tx(ctx, d.name, false, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select current_user, current_setting('server_version'),
+  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where c.relkind in ('r', 'p') and not c.relispartition
+      and n.nspname not in ('pg_catalog', 'information_schema'))`).Scan(&s.user, &s.version, &s.tables)
+	})
+}
+
 // tx runs fn in a transaction with a statement timeout. Read transactions are
 // always rolled back.
 func (d *DB) tx(ctx context.Context, name string, write bool, fn func(pgx.Tx) error) error {
