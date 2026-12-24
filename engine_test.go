@@ -818,6 +818,26 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+// No error may repeat any part of a password that was not encoded.
+func TestUnclearURL(t *testing.T) {
+	for _, scheme := range []string{"postgresql", "mysql", "redis", "rediss", "cassandra"} {
+		for _, password := range []string{"12/secret", "12?secret", "12#secret", "p@secret", "p@secret/x", "p@secret?x", "p@secret#x", "1/secret@x"} {
+			_, err := openEngine(t.Context(), scheme+"://me:"+password+"@127.0.0.1:1/0", false, time.Second)
+			if err == nil || strings.Contains(err.Error(), "secret") {
+				t.Errorf("%s with password %s: %v", scheme, password, err)
+			}
+		}
+	}
+	if _, err := openEngine(t.Context(), "host=127.0.0.1 port=1 password=a secret", false, time.Second); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("settings with an unquoted space: %v", err)
+	}
+	for _, rest := range []string{"me:p%40ss@h/db?sslmode=require", "h/db", "me@h", ":p@h:1/0", "me:p@h/db?tls-ca=/a/b.pem"} {
+		if unclear(rest) {
+			t.Errorf("%s should be accepted", rest)
+		}
+	}
+}
+
 // The website's demo runs a copy of the interface.
 func TestDemoCopies(t *testing.T) {
 	for _, name := range []string{"app.js", "map.js", "style.css"} {

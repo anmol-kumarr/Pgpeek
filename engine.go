@@ -338,12 +338,16 @@ func openEngine(ctx context.Context, url string, write bool, timeout time.Durati
 	if path, ok := sqlitePath(url); ok {
 		return openSQLite(ctx, path, write)
 	}
-	scheme, _, found := strings.Cut(url, "://")
+	scheme, rest, found := strings.Cut(url, "://")
 	if !found {
 		if strings.Contains(url, "=") { // libpq style: host=... dbname=...
 			return openPostgres(ctx, url, timeout)
 		}
 		return nil, fmt.Errorf("not a database URL or an existing SQLite file. Supported:\n    %s", supported)
+	}
+	// Azure's MongoDB URLs have an @ in a setting, and the driver refuses unclear ones itself.
+	if !strings.HasPrefix(strings.ToLower(scheme), "mongodb") && unclear(rest) {
+		return nil, errors.New("the URL could not be read; write special characters in the password as codes: %40 for @, %2F for /, %3F for ?, %23 for #")
 	}
 	switch strings.ToLower(scheme) {
 	case "postgres", "postgresql":
@@ -358,6 +362,13 @@ func openEngine(ctx context.Context, url string, write bool, timeout time.Durati
 		return openCassandra(ctx, url, timeout)
 	}
 	return nil, fmt.Errorf("%s:// is not supported. Supported:\n    %s", scheme, supported)
+}
+
+// unclear reports whether a special character in the password could make part
+// of it pass for the host or database, and so end up in an error message.
+func unclear(rest string) bool {
+	at := strings.LastIndex(rest, "@")
+	return at >= 0 && strings.ContainsAny(rest[:at], "@/?#")
 }
 
 // sqlitePath recognises sqlite:path, file:path and plain paths to a file.

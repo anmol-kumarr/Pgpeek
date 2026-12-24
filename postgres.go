@@ -32,6 +32,9 @@ func openPostgres(ctx context.Context, url string, timeout time.Duration) (*post
 	url = strings.Replace(url, "sslmode=require", "sslmode=verify-full", 1)
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
+		if !strings.Contains(url, "://") { // the error could repeat part of the password
+			return nil, errors.New("the connection settings could not be read; check them, and put a value with spaces in single quotes")
+		}
 		return nil, err
 	}
 	cfg.MaxConns = 4
