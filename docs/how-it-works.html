@@ -55,6 +55,25 @@
   </section>
 
   <section class="wrap split">
+    <h2>When you save a database</h2>
+    <dl class="facts one">
+      <div><dt>It is saved once it works</dt><dd><code>pgpeek --save shop</code> connects first, then keeps the address under that name. <code>pgpeek shop</code> opens it again.</dd></div>
+      <div><dt>A refused login is asked again</dt><dd>If the user or password no longer works, pgpeek asks for them, tries again, and saves the ones that work.</dd></div>
+      <div><dt>Read-only stays read-only</dt><dd>A database saved with <code>--read-only</code> opens that way every time.</dd></div>
+      <div><dt>It stays on your computer</dt><dd>The address and password are kept unencrypted, in a file only your user account can read. <code>pgpeek --remove shop</code> deletes them from it.</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap split">
+    <h2>How it draws the connections</h2>
+    <div class="prose">
+      <p>The lines in the diagram are the foreign keys in your database. Each one starts at the column that holds the key and ends at the table it points to. Tables that others point to are placed on the left.</p>
+      <p>If two tables belong together but the database has no foreign key between them, pgpeek has nothing to read and draws no line.</p>
+      <p><a href="demo/#/shop.db/main///diagram">Try it on the sample record shop</a></p>
+    </div>
+  </section>
+
+  <section class="wrap split">
     <h2>When you press Save</h2>
     <div>
       <ol class="steps">

@@ -13,6 +13,7 @@ pgpeek is one Go program. It serves a small web page and a JSON API, and the API
 | --- | --- |
 | `main.go` | flags, startup, local server, request guard |
 | `prompt.go` | the questions asked at start: which database, and how to connect |
+| `saved.go` | saved connections, and recognising a refused login |
 | `ui.go` | terminal logo, spinner, status panel |
 | `api.go` | API handlers, shared by every database |
 | `engine.go` | the `Engine` interface, shared types, choosing an engine from the URL |
@@ -104,7 +105,7 @@ This protects against mistakes. It is not a permission system: a privileged role
 
 **Analyze** runs the query read-only, so analysing a `DELETE` or `UPDATE` fails instead of changing data.
 
-**TLS.** For PostgreSQL, `sslmode=require` is upgraded to `verify-full`, so the server certificate is checked. MySQL and Cassandra check it with `tls=true`, and Redis with `rediss://`; without it, MySQL uses TLS if offered but does not check, and Cassandra uses none. The URL is not written to disk, and the password is not printed. Editor history, which may contain data you typed, is kept in the browser's local storage.
+**TLS.** For PostgreSQL, `sslmode=require` is upgraded to `verify-full`, so the server certificate is checked. MySQL and Cassandra check it with `tls=true`, and Redis with `rediss://`; without it, MySQL uses TLS if offered but does not check, and Cassandra uses none. The password is not printed. The URL is written to disk only with `--save`: it is stored unencrypted, password included, in `pgpeek/connections.json` in your configuration folder, readable only by your user account. Editor history, which may contain data you typed, is kept in the browser's local storage.
 
 ## Build and develop
 

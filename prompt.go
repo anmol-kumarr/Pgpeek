@@ -199,17 +199,79 @@ type wizard struct {
 	kb      keyboard
 	answers map[string]string
 	width   int
+	height  int
 }
 
 // ask returns a connection URL, or io.EOF if the user quits.
-func (w *wizard) ask() (string, error) {
+func (w *wizard) ask() (url string, err error) {
+	err = w.raw(func() error {
+		for {
+			if url, err = w.connection(); err != errBack {
+				return err
+			}
+		}
+	})
+	return url, err
+}
+
+// pick lets the user choose a saved connection.
+func (w *wizard) pick(list []saved) (s saved, err error) {
+	err = w.raw(func() error {
+		w.size()
+		widest := 14
+		for _, s := range list {
+			widest = max(widest, len(s.Name))
+		}
+		options := make([]option, len(list))
+		for i, s := range list {
+			hint := []rune(s.describe())
+			if room := w.width - widest - 10; len(hint) > room && room > 1 {
+				hint = append(hint[:room-1], '…')
+			}
+			options[i] = option{s.Name, string(hint)}
+		}
+		i, err := w.menu("Which saved database do you want to open?", "saved", options, 0, false)
+		if err == nil {
+			s = list[i]
+		}
+		return err
+	})
+	return s, err
+}
+
+// login asks for another user and password, and returns the URL with them.
+func (w *wizard) login(url string) (string, error) {
+	err := w.raw(func() error {
+		old := loginUser(url)
+		user, err := w.text("User", "login user", old, old == "", nil)
+		if err != nil {
+			return err
+		}
+		password, err := w.password()
+		url = withLogin(url, user, password)
+		return err
+	})
+	return url, err
+}
+
+func (w *wizard) replace(name string) (yes bool, err error) {
+	err = w.raw(func() error {
+		i, err := w.menu(name+" is already saved. Replace it?", "replace", []option{{"No", ""}, {"Yes", ""}}, 0, false)
+		yes = i == 1
+		return err
+	})
+	return yes, err
+}
+
+// raw runs questions with the terminal set to deliver every key at once.
+func (w *wizard) raw(questions func() error) error {
 	if w.answers == nil {
 		w.answers = map[string]string{}
 	}
 	fd := int(os.Stdin.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
-		return "", err
+		return err
 	}
 	restore := func() {
 		term.Restore(fd, state)
@@ -229,13 +291,7 @@ func (w *wizard) ask() (string, error) {
 		}
 	}()
 	defer func() { signal.Stop(stopped); close(done); restore(); fmt.Println() }()
-
-	for {
-		url, err := w.connection()
-		if err != errBack {
-			return url, err
-		}
-	}
+	return questions()
 }
 
 func (w *wizard) connection() (string, error) {
@@ -331,13 +387,7 @@ func (w *wizard) details(d database) (string, error) {
 	}
 	password := ""
 	if user != "" || d.scheme == "redis" { // Redis can have a password without a user
-		password, err = w.line("Password", dim("(hidden, Enter for none)"), true, func(s string) string {
-			if s == "" {
-				return dim("none")
-			}
-			return "••••••"
-		})
-		if err != nil {
+		if password, err = w.password(); err != nil {
 			return "", err
 		}
 	}
@@ -360,14 +410,23 @@ func (w *wizard) details(d database) (string, error) {
 	return buildURL(d, host, port, user, password, name, useTLS), nil
 }
 
+func (w *wizard) password() (string, error) {
+	return w.line("Password", dim("(hidden, Enter for none)"), true, func(s string) string {
+		if s == "" {
+			return dim("none")
+		}
+		return "••••••"
+	})
+}
+
 var dumb = os.Getenv("TERM") == "dumb" // cannot move the cursor
 
 func (w *wizard) say(s string) { fmt.Print(s + "\r\n") }
 
 func (w *wizard) size() {
-	w.width = 80
-	if width, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && width > 0 {
-		w.width = width
+	w.width, w.height = 80, 24
+	if width, height, err := term.GetSize(int(os.Stdout.Fd())); err == nil && width > 0 && height > 0 {
+		w.width, w.height = width, height
 	}
 }
 
@@ -406,11 +465,14 @@ func (w *wizard) menu(question, key string, options []option, at int, paste bool
 	for _, o := range options {
 		widest = max(widest, len(o.label))
 	}
+	// A list longer than the screen scrolls.
+	rows, top := min(len(options), max(w.height-3, 1)), 0
 	draw := func() {
-		for i, o := range options {
+		top = max(min(top, at), at-rows+1)
+		for i, o := range options[top : top+rows] {
 			label := fmt.Sprintf("%-*s", widest, o.label)
 			hint := fit(label, o.hint)
-			if i == at {
+			if top+i == at {
 				w.say("  " + cyan("❯ "+label) + " " + hint)
 			} else {
 				w.say("    " + label + " " + hint)
@@ -434,11 +496,11 @@ func (w *wizard) menu(question, key string, options []option, at int, paste bool
 			return 0, io.EOF
 		case "enter":
 			w.answers[key] = strconv.Itoa(at)
-			w.answered(len(options)+1, question, cyan(options[at].label))
+			w.answered(rows+1, question, cyan(options[at].label))
 			return at, nil
 		case "paste":
 			if paste {
-				fmt.Printf("\x1b[%dA\r\x1b[J", len(options)+1)
+				fmt.Printf("\x1b[%dA\r\x1b[J", rows+1)
 				return 0, errPasted
 			}
 			w.kb.pending = nil
@@ -447,7 +509,7 @@ func (w *wizard) menu(question, key string, options []option, at int, paste bool
 				at = n - 1
 			}
 		}
-		fmt.Printf("\x1b[%dA\r\x1b[J", len(options))
+		fmt.Printf("\x1b[%dA\r\x1b[J", rows)
 		draw()
 	}
 }

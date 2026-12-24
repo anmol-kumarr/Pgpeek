@@ -78,8 +78,20 @@
     </picture></div>
   </section>
 
+  <section class="wrap" id="connections">
+    <h2>See how your tables connect</h2>
+    <div class="shot wide"><picture>
+      <source media="(prefers-color-scheme: dark)" srcset="site/img/diagram-dark.webp">
+      <img src="site/img/diagram-light.webp" width="1720" height="752" loading="lazy" alt="Five tables of a record shop joined by lines. The lines from orders to customers and order_items are highlighted.">
+    </picture></div>
+    <div class="caption">
+      <p>Each line starts at a foreign key and ends at the table it points to. Point at a table and its lines light up: here, <code>orders</code> connects to <code>customers</code> and <code>order_items</code>.</p>
+      <p>Drag tables to arrange them. A schema with hundreds of tables opens as a map of groups that you click into. For PostgreSQL, MySQL and SQLite. <a href="demo/#/shop.db/main///diagram">Try this diagram</a></p>
+    </div>
+  </section>
+
   <section class="wrap">
-    <h2>Ask it a question, or see how it all connects</h2>
+    <h2>Run a query, and come back by name</h2>
     <div class="two">
       <div>
         <div class="shot"><picture>
@@ -90,12 +102,14 @@
         <p>SQL, CQL, mongosh-style queries or Redis commands, depending on the database. It keeps your last 50 and exports results as CSV.</p>
       </div>
       <div>
-        <div class="shot"><picture>
-          <source media="(prefers-color-scheme: dark)" srcset="site/img/diagram-dark.webp">
-          <img src="site/img/diagram-light.webp" width="1696" height="968" loading="lazy" alt="Five tables joined by lines that show their foreign keys">
-        </picture></div>
-        <h3>Schema diagram</h3>
-        <p>Every table and foreign key in one picture, for PostgreSQL, MySQL and SQLite. Drag the tables to arrange them. A schema with hundreds of tables opens as a map of groups that you click into.</p>
+        <div class="shot term"><pre><code>$ pgpeek list
+
+<i>?</i> <b>Which saved database do you want to open?</b>
+<i>❯ shop    </i>  postgresql  db.example.com/shop
+  cache     redis  cache.example.com/0
+  live      mysql  10.0.0.5/shop  (read-only)</code></pre></div>
+        <h3>Saved databases</h3>
+        <p>Add <code>--save shop</code> once, then open it with <code>pgpeek shop</code>, or choose from <code>pgpeek list</code>. If the password has changed, pgpeek asks for the new one and saves it.</p>
       </div>
     </div>
   </section>
@@ -104,7 +118,7 @@
     <h2>Your data stays between you and your database</h2>
     <dl class="facts">
       <div><dt>No account, no cloud</dt><dd>pgpeek only listens on your own computer. It never sends your data anywhere except to the database you opened.</dd></div>
-      <div><dt>Passwords stay hidden</dt><dd>What you type at the password question is not shown, kept in your shell history or written to disk.</dd></div>
+      <div><dt>Passwords stay hidden</dt><dd>What you type at the password question is not shown or kept in your shell history. It is written to disk only if you use <code>--save</code>: then it is kept unencrypted, in a file only your user account can read.</dd></div>
       <div><dt>A mode for just looking</dt><dd>Start it with <code>pgpeek --read-only</code> and it blocks changes. Use that for a production database, because editing is on by default.</dd></div>
       <div><dt>One thing to know</dt><dd>The page has no login. On a shared computer, another user could open it while pgpeek is running.</dd></div>
     </dl>
@@ -148,6 +162,11 @@ cd Pgpeek
       <div>
         <div class="cmd"><pre><code>pgpeek</code></pre><button type="button">Copy</button></div>
         <p class="small">It asks which database to open, then opens your browser.</p>
+      </div>
+      <h3>Save it for next time</h3>
+      <div>
+        <div class="cmd"><pre><code>pgpeek --save shop</code></pre><button type="button">Copy</button></div>
+        <p class="small">After that, <code>pgpeek shop</code> opens it, <code>pgpeek list</code> shows every saved database, and <code>pgpeek --remove shop</code> forgets it.</p>
       </div>
     </div>
     <p class="small last">pgpeek does not support SQL Server or Oracle, import CSV files, or have forms for creating tables.</p>
