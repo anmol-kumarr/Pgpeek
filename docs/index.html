@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pgpeek: see and edit your database in the browser</title>
+<meta name="description" content="A free, open-source program for looking at and editing PostgreSQL, MySQL, SQLite, Redis, MongoDB and Cassandra databases. It runs on your own computer.">
+<link rel="canonical" href="https://anmol-kumarr.github.io/Pgpeek/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="pgpeek">
+<meta property="og:description" content="See and edit your database in the browser. PostgreSQL, MySQL, SQLite, Redis, MongoDB and Cassandra.">
+<meta property="og:url" content="https://anmol-kumarr.github.io/Pgpeek/">
+<meta property="og:image" content="https://anmol-kumarr.github.io/Pgpeek/site/img/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#2340e0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0f1a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232340e0' stroke-width='2'%3E%3Cellipse cx='12' cy='5' rx='8' ry='3'/%3E%3Cpath d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/%3E%3C/svg%3E">
+<link rel="preload" href="site/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <nav aria-label="Main">
+      <a href="demo/">Try it</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/anmol-kumarr/Pgpeek">GitHub</a>
+    </nav>
+    <svg class="logo" viewBox="0 0 490 116" role="img" aria-label="pgpeek"><defs><linearGradient id="rows" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="120"><stop offset="0.0000" stop-color="#00ffff"/><stop offset="0.1667" stop-color="#00ffff"/><stop offset="0.1667" stop-color="#00d7ff"/><stop offset="0.3333" stop-color="#00d7ff"/><stop offset="0.3333" stop-color="#00afff"/><stop offset="0.5000" stop-color="#00afff"/><stop offset="0.5000" stop-color="#0087ff"/><stop offset="0.6667" stop-color="#0087ff"/><stop offset="0.6667" stop-color="#5f87ff"/><stop offset="0.8333" stop-color="#5f87ff"/><stop offset="0.8333" stop-color="#8787ff"/><stop offset="1.0000" stop-color="#8787ff"/></linearGradient></defs><path class="edge" stroke="url(#rows)" d="M60 8.5L66.5 8.5M66.5 8.5L66.5 20M60 11.5L63.5 11.5M63.5 11.5L63.5 20M150 8.5L156.5 8.5M156.5 8.5L156.5 20M150 11.5L153.5 11.5M153.5 11.5L153.5 20M230 8.5L236.5 8.5M236.5 8.5L236.5 20M230 11.5L233.5 11.5M233.5 11.5L233.5 20M320 8.5L326.5 8.5M326.5 8.5L326.5 20M320 11.5L323.5 11.5M323.5 11.5L323.5 20M400 8.5L406.5 8.5M406.5 8.5L406.5 20M400 11.5L403.5 11.5M403.5 11.5L403.5 20M430 8.5L436.5 8.5M436.5 8.5L436.5 20M430 11.5L433.5 11.5M433.5 11.5L433.5 20M480 8.5L486.5 8.5M486.5 8.5L486.5 20M480 11.5L483.5 11.5M483.5 11.5L483.5 20M30 28.5L23.5 28.5M23.5 28.5L23.5 40M30 31.5L26.5 31.5M26.5 31.5L26.5 40M30 28.5L40 28.5M30 31.5L40 31.5M40 28.5L50 28.5M40 31.5L50 31.5M70 28.5L76.5 28.5M76.5 28.5L76.5 40M70 31.5L73.5 31.5M73.5 31.5L73.5 40M110 28.5L103.5 28.5M103.5 28.5L103.5 40M110 31.5L106.5 31.5M106.5 31.5L106.5 40M110 28.5L120 28.5M110 31.5L120 31.5M120 28.5L130 28.5M120 31.5L130 31.5M130 28.5L140 28.5M130 31.5L140 31.5M140 28.5L150 28.5M140 31.5L150 31.5M150 31.5L156.5 31.5M156.5 31.5L156.5 20M150 28.5L153.5 28.5M153.5 28.5L153.5 20M200 28.5L193.5 28.5M193.5 28.5L193.5 40M200 31.5L196.5 31.5M196.5 31.5L196.5 40M200 28.5L210 28.5M200 31.5L210 31.5M210 28.5L220 28.5M210 31.5L220 31.5M240 28.5L246.5 28.5M246.5 28.5L246.5 40M240 31.5L243.5 31.5M243.5 31.5L243.5 40M280 28.5L273.5 28.5M273.5 28.5L273.5 40M280 31.5L276.5 31.5M276.5 31.5L276.5 40M280 28.5L290 28.5M280 31.5L290 31.5M290 28.5L300 28.5M290 31.5L300 31.5M300 28.5L310 28.5M300 31.5L310 31.5M310 28.5L320 28.5M310 31.5L320 31.5M320 31.5L326.5 31.5M326.5 31.5L326.5 20M320 28.5L323.5 28.5M323.5 28.5L323.5 20M360 28.5L353.5 28.5M353.5 28.5L353.5 40M360 31.5L356.5 31.5M356.5 31.5L356.5 40M360 28.5L370 28.5M360 31.5L370 31.5M370 28.5L380 28.5M370 31.5L380 31.5M380 28.5L390 28.5M380 31.5L390 31.5M390 28.5L400 28.5M390 31.5L400 31.5M400 31.5L406.5 31.5M406.5 31.5L406.5 20M400 28.5L403.5 28.5M403.5 28.5L403.5 20M433.5 20L433.5 40M436.5 20L436.5 40M480 28.5L473.5 28.5M473.5 28.5L473.5 40M480 31.5L476.5 31.5M476.5 31.5L476.5 40M480 31.5L486.5 31.5M486.5 31.5L486.5 20M480 28.5L483.5 28.5M483.5 28.5L483.5 20M70 48.5L63.5 48.5M63.5 48.5L63.5 60M70 51.5L66.5 51.5M66.5 51.5L66.5 60M70 51.5L76.5 51.5M76.5 51.5L76.5 40M70 48.5L73.5 48.5M73.5 48.5L73.5 40M103.5 40L103.5 60M106.5 40L106.5 60M160 48.5L166.5 48.5M166.5 48.5L166.5 60M160 51.5L163.5 51.5M163.5 51.5L163.5 60M240 48.5L233.5 48.5M233.5 48.5L233.5 60M240 51.5L236.5 51.5M236.5 51.5L236.5 60M240 51.5L246.5 51.5M246.5 51.5L246.5 40M240 48.5L243.5 48.5M243.5 48.5L243.5 40M300 48.5L306.5 48.5M306.5 48.5L306.5 60M300 51.5L303.5 51.5M303.5 51.5L303.5 60M380 48.5L386.5 48.5M386.5 48.5L386.5 60M380 51.5L383.5 51.5M383.5 51.5L383.5 60M470 48.5L463.5 48.5M463.5 48.5L463.5 60M470 51.5L466.5 51.5M466.5 51.5L466.5 60M470 51.5L476.5 51.5M476.5 51.5L476.5 40M470 48.5L473.5 48.5M473.5 48.5L473.5 40M30 68.5L23.5 68.5M23.5 68.5L23.5 80M30 71.5L26.5 71.5M26.5 71.5L26.5 80M30 68.5L40 68.5M30 71.5L40 71.5M40 68.5L50 68.5M40 71.5L50 71.5M50 68.5L60 68.5M50 71.5L60 71.5M60 71.5L66.5 71.5M66.5 71.5L66.5 60M60 68.5L63.5 68.5M63.5 68.5L63.5 60M103.5 60L103.5 80M106.5 60L106.5 80M163.5 60L163.5 80M166.5 60L166.5 80M200 68.5L193.5 68.5M193.5 68.5L193.5 80M200 71.5L196.5 71.5M196.5 71.5L196.5 80M200 68.5L210 68.5M200 71.5L210 71.5M210 68.5L220 68.5M210 71.5L220 71.5M220 68.5L230 68.5M220 71.5L230 71.5M230 71.5L236.5 71.5M236.5 71.5L236.5 60M230 68.5L233.5 68.5M233.5 68.5L233.5 60M280 68.5L273.5 68.5M273.5 68.5L273.5 80M280 71.5L276.5 71.5M276.5 71.5L276.5 80M280 68.5L290 68.5M280 71.5L290 71.5M290 68.5L300 68.5M290 71.5L300 71.5M300 71.5L306.5 71.5M306.5 71.5L306.5 60M300 68.5L303.5 68.5M303.5 68.5L303.5 60M360 68.5L353.5 68.5M353.5 68.5L353.5 80M360 71.5L356.5 71.5M356.5 71.5L356.5 80M360 68.5L370 68.5M360 71.5L370 71.5M370 68.5L380 68.5M370 71.5L380 71.5M380 71.5L386.5 71.5M386.5 71.5L386.5 60M380 68.5L383.5 68.5M383.5 68.5L383.5 60M440 68.5L433.5 68.5M433.5 68.5L433.5 80M440 71.5L436.5 71.5M436.5 71.5L436.5 80M440 68.5L450 68.5M440 71.5L450 71.5M470 68.5L476.5 68.5M476.5 68.5L476.5 80M470 71.5L473.5 71.5M473.5 71.5L473.5 80M23.5 80L23.5 100M26.5 80L26.5 100M90 91.5L83.5 91.5M83.5 91.5L83.5 80M90 88.5L86.5 88.5M86.5 88.5L86.5 80M160 88.5L153.5 88.5M153.5 88.5L153.5 100M160 91.5L156.5 91.5M156.5 91.5L156.5 100M160 91.5L166.5 91.5M166.5 91.5L166.5 80M160 88.5L163.5 88.5M163.5 88.5L163.5 80M193.5 80L193.5 100M196.5 80L196.5 100M320 88.5L326.5 88.5M326.5 88.5L326.5 100M320 91.5L323.5 91.5M323.5 91.5L323.5 100M400 88.5L406.5 88.5M406.5 88.5L406.5 100M400 91.5L403.5 91.5M403.5 91.5L403.5 100M433.5 80L433.5 100M436.5 80L436.5 100M480 88.5L486.5 88.5M486.5 88.5L486.5 100M480 91.5L483.5 91.5M483.5 91.5L483.5 100M10 111.5L3.5 111.5M3.5 111.5L3.5 100M10 108.5L6.5 108.5M6.5 108.5L6.5 100M10 108.5L20 108.5M10 111.5L20 111.5M20 111.5L26.5 111.5M26.5 111.5L26.5 100M20 108.5L23.5 108.5M23.5 108.5L23.5 100M100 111.5L93.5 111.5M93.5 111.5L93.5 100M100 108.5L96.5 108.5M96.5 108.5L96.5 100M100 108.5L110 108.5M100 111.5L110 111.5M110 108.5L120 108.5M110 111.5L120 111.5M120 108.5L130 108.5M120 111.5L130 111.5M130 108.5L140 108.5M130 111.5L140 111.5M140 108.5L150 108.5M140 111.5L150 111.5M150 111.5L156.5 111.5M156.5 111.5L156.5 100M150 108.5L153.5 108.5M153.5 108.5L153.5 100M180 111.5L173.5 111.5M173.5 111.5L173.5 100M180 108.5L176.5 108.5M176.5 108.5L176.5 100M180 108.5L190 108.5M180 111.5L190 111.5M190 111.5L196.5 111.5M196.5 111.5L196.5 100M190 108.5L193.5 108.5M193.5 108.5L193.5 100M260 111.5L253.5 111.5M253.5 111.5L253.5 100M260 108.5L256.5 108.5M256.5 108.5L256.5 100M260 108.5L270 108.5M260 111.5L270 111.5M270 108.5L280 108.5M270 111.5L280 111.5M280 108.5L290 108.5M280 111.5L290 111.5M290 108.5L300 108.5M290 111.5L300 111.5M300 108.5L310 108.5M300 111.5L310 111.5M310 108.5L320 108.5M310 111.5L320 111.5M320 111.5L326.5 111.5M326.5 111.5L326.5 100M320 108.5L323.5 108.5M323.5 108.5L323.5 100M340 111.5L333.5 111.5M333.5 111.5L333.5 100M340 108.5L336.5 108.5M336.5 108.5L336.5 100M340 108.5L350 108.5M340 111.5L350 111.5M350 108.5L360 108.5M350 111.5L360 111.5M360 108.5L370 108.5M360 111.5L370 111.5M370 108.5L380 108.5M370 111.5L380 111.5M380 108.5L390 108.5M380 111.5L390 111.5M390 108.5L400 108.5M390 111.5L400 111.5M400 111.5L406.5 111.5M406.5 111.5L406.5 100M400 108.5L403.5 108.5M403.5 108.5L403.5 100M420 111.5L413.5 111.5M413.5 111.5L413.5 100M420 108.5L416.5 108.5M416.5 108.5L416.5 100M420 108.5L430 108.5M420 111.5L430 111.5M430 111.5L436.5 111.5M436.5 111.5L436.5 100M430 108.5L433.5 108.5M433.5 108.5L433.5 100M470 111.5L463.5 111.5M463.5 111.5L463.5 100M470 108.5L466.5 108.5M466.5 108.5L466.5 100M470 108.5L480 108.5M470 111.5L480 111.5M480 111.5L486.5 111.5M486.5 111.5L486.5 100M480 108.5L483.5 108.5M483.5 108.5L483.5 100"/><path class="solid" fill="url(#rows)" d="M0 0h60v20.5h-60zM90 0h60v20.5h-60zM170 0h60v20.5h-60zM250 0h70v20.5h-70zM330 0h70v20.5h-70zM410 0h20v20.5h-20zM460 0h20v20.5h-20zM0 20h20v20.5h-20zM50 20h20v20.5h-20zM80 20h20v20.5h-20zM170 20h20v20.5h-20zM220 20h20v20.5h-20zM250 20h20v20.5h-20zM330 20h20v20.5h-20zM410 20h20v20.5h-20zM450 20h20v20.5h-20zM0 40h60v20.5h-60zM80 40h20v20.5h-20zM130 40h30v20.5h-30zM170 40h60v20.5h-60zM250 40h50v20.5h-50zM330 40h50v20.5h-50zM410 40h50v20.5h-50zM0 60h20v20.5h-20zM80 60h20v20.5h-20zM140 60h20v20.5h-20zM170 60h20v20.5h-20zM250 60h20v20.5h-20zM330 60h20v20.5h-20zM410 60h20v20.5h-20zM450 60h20v20.5h-20zM0 80h20v20.5h-20zM90 80h60v20.5h-60zM170 80h20v20.5h-20zM250 80h70v20.5h-70zM330 80h70v20.5h-70zM410 80h20v20.5h-20zM460 80h20v20.5h-20z"/></svg>
+    <div class="pitch">
+      <div>
+        <h1>See and edit your database in the browser</h1>
+        <p>pgpeek is one free program for six kinds of database. It runs on your own computer and connects only to the database you choose.</p>
+        <a class="button" href="demo/">Try it in this browser</a>
+        <p>Or install it with this command on macOS or Linux (<a href="#install">other ways</a>):</p>
+        <div class="cmd"><pre><code>curl -fsSL https://raw.githubusercontent.com/anmol-kumarr/Pgpeek/main/get.sh | sh</code></pre><button type="button">Copy</button></div>
+      </div>
+      <fieldset class="menu">
+        <legend><span aria-hidden="true">?</span>Which database do you want to open?</legend>
+        <label><input type="radio" name="db" value="postgres" checked>PostgreSQL <span>Neon, Supabase, RDS</span></label>
+        <label><input type="radio" name="db" value="mysql">MySQL <span>MariaDB</span></label>
+        <label><input type="radio" name="db" value="sqlite">SQLite <span>a file on this computer</span></label>
+        <label><input type="radio" name="db" value="redis">Redis <span>Valkey</span></label>
+        <label><input type="radio" name="db" value="mongodb">MongoDB <span>Atlas</span></label>
+        <label><input type="radio" name="db" value="cassandra">Cassandra <span>ScyllaDB</span></label>
+      </fieldset>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap show">
+    <div class="shot">
+      <picture id="screen">
+        <source media="(prefers-color-scheme: dark)" srcset="site/img/postgres-dark.webp">
+        <img src="site/img/postgres-light.webp" width="2000" height="1200" alt="pgpeek showing the albums table of a PostgreSQL database">
+      </picture>
+    </div>
+    <div class="caption" aria-live="polite">
+      <code id="url">pgpeek 'postgresql://user:password@host/dbname'</code>
+      <p id="note">Click a foreign key to follow it to the row it points at. The sidebar lists every schema, table, view and function.</p>
+    </div>
+  </div>
+
+  <section class="wrap side">
+    <div>
+      <h2>Edit first, save when you’re sure</h2>
+      <p>Double-click a cell and type. Changed cells turn <mark>yellow</mark> and stay in your browser until you press Save.</p>
+      <p>Everything is then saved together. If one change fails, none of them are kept.</p>
+      <p class="small">MongoDB without a replica set and Redis Cluster can’t promise that last part. If something was saved anyway, pgpeek tells you how much.</p>
+      <p><a href="demo/">Edit this table yourself</a></p>
+    </div>
+    <div class="shot"><picture>
+      <source media="(prefers-color-scheme: dark)" srcset="site/img/edit-dark.webp">
+      <img src="site/img/edit-light.webp" width="1716" height="1280" loading="lazy" alt="A table with three edited cells in yellow and a button that says Save 2 changes">
+    </picture></div>
+  </section>
+
+  <section class="wrap">
+    <h2>Ask it a question, or see how it all connects</h2>
+    <div class="two">
+      <div>
+        <div class="shot"><picture>
+          <source media="(prefers-color-scheme: dark)" srcset="site/img/sql-dark.webp">
+          <img src="site/img/sql-light.webp" width="1816" height="1040" loading="lazy" alt="An SQL query with its results below">
+        </picture></div>
+        <h3>Query editor</h3>
+        <p>SQL, CQL, mongosh-style queries or Redis commands, depending on the database. It keeps your last 50 and exports results as CSV.</p>
+      </div>
+      <div>
+        <div class="shot"><picture>
+          <source media="(prefers-color-scheme: dark)" srcset="site/img/diagram-dark.webp">
+          <img src="site/img/diagram-light.webp" width="1696" height="968" loading="lazy" alt="Five tables joined by lines that show their foreign keys">
+        </picture></div>
+        <h3>Schema diagram</h3>
+        <p>Every table and foreign key in one picture, for PostgreSQL, MySQL and SQLite. Drag the tables to arrange them. A schema with hundreds of tables opens as a map of groups that you click into.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <h2>Your data stays between you and your database</h2>
+    <dl class="facts">
+      <div><dt>No account, no cloud</dt><dd>pgpeek only listens on your own computer. It never sends your data anywhere except to the database you opened.</dd></div>
+      <div><dt>Passwords stay hidden</dt><dd>What you type at the password question is not shown, kept in your shell history or written to disk.</dd></div>
+      <div><dt>A mode for just looking</dt><dd>Start it with <code>pgpeek --read-only</code> and it blocks changes. Use that for a production database, because editing is on by default.</dd></div>
+      <div><dt>One thing to know</dt><dd>The page has no login. On a shared computer, another user could open it while pgpeek is running.</dd></div>
+    </dl>
+    <p class="after"><a href="how-it-works.html">See how it works</a></p>
+  </section>
+
+  <section class="wrap">
+    <h2>What works where</h2>
+    <div class="table" tabindex="0" role="region" aria-label="What works where">
+      <table>
+        <thead><tr><th>Database</th><th>Search</th><th>Filter</th><th>Sort</th><th>Diagram</th><th>Saving several changes</th></tr></thead>
+        <tbody>
+          <tr><th>PostgreSQL, SQLite</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td>All or none</td></tr>
+          <tr><th>MySQL, MariaDB</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td>All or none, for InnoDB tables</td></tr>
+          <tr><th>MongoDB</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="no">No</td><td>All or none, with a replica set</td></tr>
+          <tr><th>Redis, Valkey</th><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td>All or none; per hash slot in a cluster</td></tr>
+          <tr><th>Cassandra, ScyllaDB</th><td class="no">No</td><td class="yes">Yes, slow on large tables</td><td class="no">No</td><td class="no">No</td><td>All or none</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="wrap" id="install">
+    <h2>Install pgpeek</h2>
+    <div class="install">
+      <h3>macOS and Linux</h3>
+      <div>
+        <div class="cmd"><pre><code>curl -fsSL https://raw.githubusercontent.com/anmol-kumarr/Pgpeek/main/get.sh | sh</code></pre><button type="button">Copy</button></div>
+        <p class="small">Downloads the latest release, verifies its checksum, and puts <code>pgpeek</code> in <code>~/.local/bin</code>.</p>
+      </div>
+      <h3>Windows</h3>
+      <div><p style="padding-top:9px">Download the <code>.exe</code> from the <a href="https://github.com/anmol-kumarr/Pgpeek/releases/latest">latest release</a>.</p></div>
+      <h3>From source</h3>
+      <div>
+        <div class="cmd"><pre><code>git clone https://github.com/anmol-kumarr/Pgpeek.git
+cd Pgpeek
+./install.sh</code></pre><button type="button">Copy</button></div>
+        <p class="small">Needs Go 1.27 or newer.</p>
+      </div>
+      <h3>Then run it</h3>
+      <div>
+        <div class="cmd"><pre><code>pgpeek</code></pre><button type="button">Copy</button></div>
+        <p class="small">It asks which database to open, then opens your browser.</p>
+      </div>
+    </div>
+    <p class="small last">pgpeek does not support SQL Server or Oracle, import CSV files, or have forms for creating tables.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>Free and open source, under the MIT license.</div>
+    <div>
+      <a href="https://github.com/anmol-kumarr/Pgpeek">Source code</a>
+      <a href="https://github.com/anmol-kumarr/Pgpeek/issues">Report a problem</a>
+      <a href="https://github.com/anmol-kumarr/Pgpeek/blob/main/CONTRIBUTING.md">Contribute</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+const shows = {
+  postgres: ["pgpeek 'postgresql://user:password@host/dbname'", 'Click a foreign key to follow it to the row it points at. The sidebar lists every schema, table, view and function.', 'the albums table of a PostgreSQL database'],
+  mysql: ["pgpeek 'mysql://user:password@host:3306/dbname'", 'MariaDB works the same way. Leave out the database name, then pick one from the list in the sidebar.', 'the stock table of a MySQL database'],
+  sqlite: ['pgpeek listening-log.db', 'Give it the path of the file. There is no server to set up.', 'the sessions table of an SQLite file'],
+  redis: ["pgpeek 'redis://user:password@host:6379/0'", 'Keys are grouped by the text before the first colon. Open one to edit its hash, list, set, sorted set or stream.', 'a sorted set in Redis'],
+  mongodb: ["pgpeek 'mongodb+srv://user:password@host/dbname'", 'Columns are the fields found in a sample of your documents. You can also edit a whole document as JSON.', 'the reviews collection of a MongoDB database'],
+  cassandra: ["pgpeek 'cassandra://user:password@host:9042/keyspace'", 'ScyllaDB works too. Totals are left out, because counting them would read the whole table.', 'the plays_by_listener table of a Cassandra keyspace'],
+};
+const [dark, light] = document.querySelector('#screen').children;
+const file = (db, theme) => `site/img/${db}-${theme}.webp`;
+const theme = matchMedia('(prefers-color-scheme: dark)');
+
+async function show(db) {
+  const [url, note, what] = shows[db];
+  document.querySelector('#url').textContent = url;
+  document.querySelector('#note').textContent = note;
+  const next = new Image(); // decode first, so the old picture stays until the new one is ready
+  next.src = file(db, theme.matches ? 'dark' : 'light');
+  await next.decode().catch(() => {});
+  if (document.querySelector('[name=db]:checked').value !== db) return;
+  dark.srcset = file(db, 'dark');
+  light.src = file(db, 'light');
+  light.alt = 'pgpeek showing ' + what;
+}
+document.querySelector('.menu').addEventListener('change', (e) => show(e.target.value));
+const kept = document.querySelector('[name=db]:checked').value; // the browser may restore a choice on reload
+if (kept !== 'postgres') show(kept);
+
+for (const button of document.querySelectorAll('.cmd button')) button.onclick = async () => {
+  const code = button.previousElementSibling;
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    button.textContent = 'Copied';
+  } catch {
+    getSelection().selectAllChildren(code); // no clipboard access: leave it selected
+    button.textContent = 'Selected';
+  }
+  setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+};
+</script>
+</body>
+</html>

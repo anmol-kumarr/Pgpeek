@@ -1,6 +1,8 @@
 # pgpeek
 
-Browse and edit a PostgreSQL or Neon database in your browser, running entirely on your own computer.
+Browse and edit your databases in your browser, running entirely on your own computer. Works with PostgreSQL (and Neon), MySQL, MariaDB, SQLite, Redis, MongoDB and Cassandra.
+
+[Website and live demo](https://anmol-kumarr.github.io/Pgpeek/)
 
 ```
   ██████╗  ██████╗ ██████╗ ███████╗███████╗██╗  ██╗
@@ -14,8 +16,8 @@ Browse and edit a PostgreSQL or Neon database in your browser, running entirely 
 ![The pgpeek table view with unsaved changes](docs/screenshot.png)
 
 - One binary with the web UI inside. No Node, Docker or config file.
-- Edit data in the grid and save all changes in one transaction.
-- Schema diagram, SQL editor, search, filters, CSV and JSON export.
+- Edit data in the grid and save all changes together.
+- Query editor, search, filters, schema diagram, CSV and JSON export.
 - Your database URL and data stay on your machine; pgpeek talks only to your database.
 
 ## Install
@@ -46,7 +48,21 @@ To install to another folder, set `PGPEEK_BIN=/some/dir`. To uninstall: `rm ~/.l
 pgpeek
 ```
 
-Paste your database URL at the prompt and press Enter. The input is hidden, so the password does not appear on screen or in your shell history. Your browser opens at <http://localhost:4321>.
+It asks which database you want to open. Choose with the arrow keys and press Enter:
+
+```
+? Which database do you want to open?
+❯ PostgreSQL     Neon, Supabase, RDS
+  MySQL          MariaDB
+  SQLite         a file on this computer
+  Redis          Valkey
+  MongoDB        Atlas
+  Cassandra      ScyllaDB
+```
+
+Then paste the connection URL, or answer a few questions (host, port, user, password, database). For SQLite, give the path of the file. You can also paste a URL straight into the menu. URLs and passwords are hidden, so they do not appear on screen or in your shell history. If connecting fails, pgpeek shows why and asks again, keeping your answers except the password.
+
+Your browser then opens at <http://localhost:4321>.
 
 While it runs, type `o` then Enter to reopen the browser, or `q` then Enter (or Ctrl+C) to quit.
 
@@ -58,7 +74,7 @@ While it runs, type `o` then Enter to reopen the browser, or `q` then Enter (or 
 pgpeek 'postgresql://user:password@host/dbname?sslmode=require'
 
 # As an environment variable
-DATABASE_URL='postgresql://...' pgpeek
+DATABASE_URL='mysql://...' pgpeek
 ```
 
 For Neon, copy the connection string from your project's **Connect** dialog. Both direct and pooled (`-pooler`) hosts are accepted.
@@ -79,9 +95,42 @@ For Neon, copy the connection string from your project's **Connect** dialog. Bot
 pgpeek --read-only
 ```
 
+## Databases
+
+| Database | URL | Notes |
+| --- | --- | --- |
+| PostgreSQL, Neon | `postgresql://user:password@host/dbname` | `?sslmode=require` checks the certificate |
+| MySQL, MariaDB | `mysql://user:password@host:3306/dbname` | `?tls=true` requires TLS and checks the certificate; `?tls-ca=file.pem` for a private CA; `?socket=/path` for a local socket |
+| SQLite | `path/to/file.db` or `sqlite:file` | the file must exist |
+| Redis, Valkey | `redis://user:password@host:6379/0` | `rediss://` for TLS; `?tls-ca=file.pem` for a private CA. For Redis Cluster, give any node |
+| MongoDB | `mongodb://user:password@host/dbname` or `mongodb+srv://...` | any standard MongoDB URL |
+| Cassandra, ScyllaDB | `cassandra://user:password@host1,host2:9042/keyspace` | `?tls=true`, `?tls-ca=file.pem`, `?dc=name`, `?consistency=ONE` |
+
+Characters such as `@`, `/`, `?` and `#` in a password must be percent-encoded (`@` is `%40`).
+
+### What differs
+
+| | Search | Filters | Sort | Diagram | Saving several changes |
+| --- | --- | --- | --- | --- | --- |
+| PostgreSQL, SQLite | yes | yes | yes | yes | all or none |
+| MySQL, MariaDB | yes | yes | yes | yes | all or none (InnoDB tables) |
+| MongoDB | yes | yes | yes | no | all or none; see below for servers without a replica set |
+| Redis | yes | no | no | no | all or none; in a cluster, per hash slot |
+| Cassandra | no | yes, slow on large tables | no | no | all or none |
+
+**MongoDB.** Columns are the fields found in a sample of documents. Edits keep each value's type. Use **Add JSON** and **Edit JSON** for whole documents. The Query tab reads mongosh style, such as `db.users.find({age: {$gt: 30}}).sort({name: 1})`, and any command, such as `{dbStats: 1}`; it does not run JavaScript.
+
+A MongoDB server without a replica set has no transactions. If a save fails half way there, pgpeek takes back the changes it already made. Until it has, other users can see them. If one cannot be taken back, for example because the connection was lost, pgpeek says how many were saved and keeps the rest as unsaved.
+
+**Redis.** Keys are grouped by the text before the first `:`. Click a key to see and edit the elements of a hash, list, set, sorted set or stream. Set `ttl` in seconds, or to NULL to never expire. The Commands tab takes one command per line.
+
+**Cassandra.** Totals are not shown, because counting reads the whole table. Primary key columns cannot be changed after a row is added.
+
 ## Using the UI
 
-**Sidebar.** Pick a database, then a schema, table, view, materialized view, sequence, function or type. **Search objects** filters the list, and the reload button beside it refreshes the list.
+The tabs and buttons you see depend on the database.
+
+**Sidebar.** Pick a database, then a table, view, collection, key group, function or other object. **Search objects** filters the list, and the reload button beside it refreshes the list.
 
 **Browse.** The table grid.
 
@@ -102,11 +151,11 @@ Nothing is written until you press **Save**. If one change fails, none are saved
 
 **Structure** shows columns, keys, indexes and constraints. **Info** shows size, activity and privileges.
 
-**Schema overview and Diagram.** Click **Diagram & overview** under a schema. Drag tables by their title; double-click a title to open the table.
+**Schema overview and Diagram.** Click **Diagram & overview** under a schema. Drag tables by their title; double-click a title to open the table. With more than 25 tables you get a map instead: tables are sorted into groups by name. Click a group to see its tables, then a table to see what it points to and what uses it. **Esc** goes back up, and **Show every column** draws all tables at once.
 
-**SQL.** Run with ⌘↵ (Ctrl+↵ on Linux). If text is selected, only that runs. **Explain** and **Analyze** show the query plan; History keeps your last 50 queries in this browser.
+**SQL** (CQL, Query or Commands). Run with ⌘↵ (Ctrl+↵ on Linux). If text is selected, only that runs. **Explain** and **Analyze** show the query plan where the database has one; History keeps your last 50 queries in this browser.
 
-> SQL you run here is applied immediately, unless you started with `--read-only`.
+> What you run here is applied immediately, unless you started with `--read-only`.
 
 **Export** downloads a table as CSV or JSON, respecting your current filters.
 
@@ -118,13 +167,13 @@ Nothing is written until you press **Save**. If one change fails, none are saved
 | `zsh: no matches found` or a cut-off URL | Quote the URL, or run `pgpeek` alone and paste it |
 | `password authentication failed` | Copy the connection string again |
 | Certificate error with `sslmode=require` | pgpeek verifies the certificate. For a self-signed server use `sslmode=prefer`, which does not verify it |
-| Cannot edit or delete rows | The table needs a primary key, and pgpeek must not be in `--read-only` |
+| Cannot edit or delete rows | The table or collection needs a primary key, and pgpeek must not be in `--read-only` |
 | First connection to Neon is slow | A suspended Neon compute takes a moment to wake |
 
 ## Limits
 
-- PostgreSQL only.
-- No forms for creating or altering tables; use the SQL tab.
+- No SQL Server or Oracle.
+- No forms for creating or altering tables; use the editor tab.
 - No CSV import.
 - No Neon platform features such as branches, monitoring or backups.
 

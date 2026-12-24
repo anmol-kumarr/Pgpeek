@@ -110,6 +110,70 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }
 .card .pk span:first-child { font-weight: 700; }
 .card .fk span:first-child { color: var(--accent); }
 
+.diagram path.quiet:not(.hot) { display: none; }
+
+/* Schema map */
+.trail { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.trail button { border: 0; padding: 0; height: auto; background: none; color: var(--accent); }
+.trail button:hover { background: none; text-decoration: underline; }
+.mapview { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
+.mapbox { min-width: 0; }
+.map { display: block; font-size: 13px; }
+.map path { fill: none; stroke: var(--muted); }
+.map text { fill: var(--text); }
+.map .name { font-weight: 600; }
+.map .sub { fill: var(--muted); font-weight: 400; }
+.map .join, .wires .join { opacity: .4; }
+.map .fan { opacity: .3; }
+.map .bar { stroke: var(--accent); opacity: .75; }
+.map .rim, .map .lead { opacity: .45; }
+.map .lead { stroke-dasharray: 2 3; }
+.map .hit { fill: transparent; stroke: none; }
+.map .node { fill: var(--bg); stroke: var(--accent); stroke-width: 2; }
+.map .end { fill: var(--muted); }
+.map .group, .map .item { cursor: pointer; outline: none; }
+.map .item rect { fill: transparent; }
+.map .item:hover rect, .map .item:focus-visible rect { fill: var(--active); }
+.map .group:hover .node, .map .group:focus-visible .node { fill: var(--accent); }
+.map.dim .join:not(.on), .map.dim .end:not(.on) { opacity: .08; }
+.map.dim .group:not(.on), .map.dim .item:not(.on) { opacity: .28; }
+.map.dim .join.on, .wires .join.on { stroke: var(--accent); opacity: .95; }
+.map.dim .end.on { fill: var(--accent); }
+.mapside { width: 290px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); padding: 14px 0 0; }
+.mapside input { flex: none; margin: 0 16px 6px; }
+.maplist { overflow: auto; padding: 0 16px 20px; }
+.maplist h2 { margin: 10px 0 4px; font-size: 16px; overflow-wrap: anywhere; }
+.maplist h3 { margin: 20px 0 4px; }
+.maplist p { margin: 6px 0; }
+.maplist > button { display: flex; justify-content: space-between; width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px; height: 29px; border: 0; border-radius: 6px; background: none; }
+.maplist > button:hover { background: var(--hover); }
+.maplist > button span { overflow: hidden; text-overflow: ellipsis; }
+.maplist small, .pill small { color: var(--muted); font-size: 12px; }
+.around { position: relative; min-width: 800px; display: grid; grid-template-columns: minmax(200px, 1fr) 270px minmax(200px, 1fr); gap: 0 54px; padding: 20px 20px 40px; }
+.around > div { min-width: 0; }
+.around h3 { margin: 6px 0 12px; }
+.around > div:first-of-type { text-align: right; }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wires .join { fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.card.focus { position: relative; width: auto; border-color: var(--accent); }
+.card.focus h4 { cursor: default; padding: 8px 12px; font-size: 14px; user-select: text; }
+.card.focus div { padding: 0 12px; height: 23px; line-height: 23px; }
+.pill { position: relative; display: flex; width: fit-content; align-items: center; justify-content: flex-start; gap: 8px; max-width: 100%; height: 30px; margin-bottom: 7px; padding: 0 11px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; }
+.pill:hover { background: var(--hover); border-color: var(--accent); }
+.pill b, .pill small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill b { font-weight: 600; }
+.pill.link { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; height: 42px; line-height: 17px; }
+.around > div:first-of-type .pill { align-items: flex-end; margin-left: auto; }
+summary.pill { list-style: none; }
+summary.pill::-webkit-details-marker { display: none; }
+details[open] > summary .i { transform: rotate(90deg); }
+details > button.pill { max-width: calc(100% - 14px); margin-left: 14px; }
+@media (max-width: 900px) {
+  .mapview { flex-direction: column; }
+  .mapside { width: auto; max-height: 38%; border-left: 0; border-top: 1px solid var(--line); }
+}
+
 button.danger { color: var(--danger); border-color: var(--danger); }
 .panel { padding: 14px 24px; border-block: 1px solid var(--line); background: var(--side); max-height: 40vh; overflow: auto; flex: none; }
 .panel .row { margin-bottom: 10px; }
@@ -129,3 +193,5 @@ td[data-edit] { cursor: text; }
 .edit button { padding: 0 8px; height: 25px; font-size: 11px; }
 
 @media (max-width: 700px) { aside { width: 180px; } }
+textarea.doc { width: min(720px, 80vw); height: 50vh; margin: 12px 0; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+.hint { padding: 0 24px 10px; font-size: 12px; }

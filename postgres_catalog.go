@@ -1,10 +1,13 @@
 package main
 
-// Catalog queries. Each returns exactly one JSON value.
+// PostgreSQL catalog queries. Each returns exactly one JSON value.
 
 const sqlInfo = `select json_build_object(
   'version', current_setting('server_version'),
   'user', current_user,
+  'tables', (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+              where c.relkind in ('r', 'p') and not c.relispartition
+                and n.nspname not in ('pg_catalog', 'information_schema')),
   'databases', (select coalesce(json_agg(datname order by datname), '[]')
                   from pg_database
                  where datallowconn and not datistemplate

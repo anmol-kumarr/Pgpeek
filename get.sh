@@ -21,7 +21,12 @@ main() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   echo "Downloading $file ..."
-  curl -fsSL "$base/$file" -o "$tmp/$file"
+  # Prefer the compressed file; older releases only have the plain one.
+  if curl -fsSL "$base/$file.gz" -o "$tmp/$file.gz" 2>/dev/null; then
+    gzip -d "$tmp/$file.gz"
+  else
+    curl -fsSL "$base/$file" -o "$tmp/$file"
+  fi
   curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt"
 
   want="$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/checksums.txt")"

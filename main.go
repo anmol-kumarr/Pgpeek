@@ -1,4 +1,5 @@
-// pgpeek is a small local web UI for PostgreSQL (including Neon).
+// pgpeek is a small local web UI for databases: PostgreSQL, MySQL, SQLite,
+// Redis, MongoDB and Cassandra.
 package main
 
 import (
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -27,9 +29,17 @@ import (
 var webFiles embed.FS
 
 const usage = `Usage:
-  pgpeek                        asks for the database URL
+  pgpeek                        asks which database to open
   pgpeek [flags] "postgresql://user:password@host/dbname?sslmode=require"
   DATABASE_URL=... pgpeek [flags]
+
+Databases:
+  postgresql://user:password@host/dbname     PostgreSQL, Neon
+  mysql://user:password@host:3306/dbname     MySQL, MariaDB
+  path/to/file.db   or   sqlite:file         SQLite
+  redis://user:password@host:6379/0          Redis, Valkey (rediss:// for TLS)
+  mongodb://user:password@host/dbname        MongoDB (or mongodb+srv://)
+  cassandra://user:password@host/keyspace    Cassandra
 
 Quote a URL given on the command line: the shell treats & and ? specially.
 
@@ -76,13 +86,8 @@ func main() {
 	}
 
 	banner()
-	if url == "" && isTerm && term.IsTerminal(int(os.Stdin.Fd())) {
-		var err error
-		if url, err = askURL(); err != nil {
-			fatal("Could not read the URL", err)
-		}
-	}
-	if url == "" {
+	asking := url == "" && isTerm && term.IsTerminal(int(os.Stdin.Fd()))
+	if url == "" && !asking {
 		fmt.Fprint(os.Stderr, usage)
 		flag.PrintDefaults()
 		os.Exit(2)
@@ -93,22 +98,43 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	start := time.Now()
-	stopSpin := spin("Connecting to " + redact(url))
-	db, err := openDB(ctx, url, *timeout)
-	var info session
-	if err == nil {
-		err = db.describe(ctx, &info)
-	}
-	stopSpin()
-	if ctx.Err() != nil {
-		return
-	}
-	if err != nil {
-		fatal("Cannot connect", err)
+	var (
+		questions wizard
+		start     time.Time
+		db        Engine
+		info      *Info
+	)
+	for {
+		if asking {
+			var err error
+			if url, err = questions.ask(); err == io.EOF {
+				os.Exit(130)
+			} else if err != nil {
+				fatal("Could not read the answer", err)
+			}
+		}
+		start = time.Now()
+		stopSpin := spin("Connecting to " + redact(url))
+		var err error
+		if db, err = openEngine(ctx, url, write, *timeout); err == nil {
+			if info, err = db.Info(ctx); err != nil {
+				db.Close()
+			}
+		}
+		stopSpin()
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			break
+		}
+		if !asking {
+			fatal("Cannot connect", err)
+		}
+		failed("Cannot connect", err) // and ask again
 	}
 	defer db.Close()
-	info.took, info.write = time.Since(start), write
+	took := time.Since(start)
 
 	ln, err := listen(*port)
 	if err != nil {
@@ -117,13 +143,12 @@ func main() {
 
 	static, _ := fs.Sub(webFiles, "web")
 	srv := &http.Server{
-		Handler:           guard(newAPI(db, write, static)),
+		Handler:           guard(newAPI(db, info, write, *timeout, static)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	addr := "http://localhost:" + strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
-	info.url = addr
-	panel(info)
+	panel(info, addr, write, took)
 	if !*noOpen {
 		openBrowser(addr)
 	}

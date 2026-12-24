@@ -59,7 +59,7 @@ async function api(path, params, body) {
     body: body && JSON.stringify(body),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error);
+  if (!res.ok) throw Object.assign(new Error(data.error), { applied: data.applied || [] });
   return data;
 }
 
@@ -70,18 +70,24 @@ const state = {
   browse: {}, // per table: offset, limit, sort, dir, filters, search, hidden columns
   pending: {},
   struct: {},
-  sql: localStorage.getItem('pgpeek.sql') || 'select now();',
+  sql: '',
 };
+
+// What the connected database can do, and what its parts are called (engine.go).
+const engine = () => state.info.engine;
+// Each kind of database keeps its own editor text and history.
+const storeKey = (name) => 'pgpeek.' + name + (engine().id === 'postgres' ? '' : '.' + engine().id);
 
 // ---------- routing: #/db/schema/kind/name/tab ----------
 
 function route() {
-  const [db, schema, kind, name, tab] = location.hash.slice(2).split('/').map(decodeURIComponent);
-  return { db: db || state.info.current, schema: schema || '', kind: kind || '', name: name || '', tab: tab || '' };
+  const [db, schema, kind, name, tab, at] = location.hash.slice(2).split('/').map(decodeURIComponent);
+  return { db: db || state.info.current, schema: schema || '', kind: kind || '', name: name || '', tab: tab || '', at: at || '' };
 }
 
 function href(r) {
-  return '#/' + [r.db, r.schema, r.kind, r.name, r.tab].map((s) => encodeURIComponent(s || '')).join('/');
+  // at is a place in the schema map, which only that tab has.
+  return '#/' + [r.db, r.schema, r.kind, r.name, r.tab, ...(r.at && r.tab === 'diagram' ? [r.at] : [])].map((s) => encodeURIComponent(s || '')).join('/');
 }
 
 function go(change) {
@@ -92,17 +98,7 @@ function go(change) {
 
 // ---------- tree ----------
 
-const GROUPS = [
-  ['tables', 'Tables', 'table'],
-  ['views', 'Views', 'view'],
-  ['matviews', 'Materialized views', 'matview'],
-  ['foreign', 'Foreign tables', 'foreign'],
-  ['sequences', 'Sequences', 'sequence'],
-  ['functions', 'Functions', 'function'],
-  ['types', 'Types', 'type'],
-];
-
-const GROUP_ICONS = { table: 'table', view: 'view', matview: 'view', foreign: 'table', sequence: 'sequence', function: 'function', type: 'type' };
+const KIND_ICONS = { table: 'table', view: 'view', matview: 'view', foreign: 'table', sequence: 'sequence', function: 'function', type: 'type', trigger: 'play', key: 'key' };
 
 const short = (n) => (n < 1000 ? String(n) : new Intl.NumberFormat('en', { notation: 'compact' }).format(n));
 
@@ -128,8 +124,8 @@ function renderTree() {
   const r = route();
   const q = $('#find').value.trim().toLowerCase();
   const nodes = state.tree.map((s) => {
-    const groups = GROUPS.map(([key, label, kind]) => {
-      const items = s[key].filter((o) => !q || o.name.toLowerCase().includes(q));
+    const groups = engine().groups.map(({ key, label, kind }) => {
+      const items = (s[key] || []).filter((o) => !q || o.name.toLowerCase().includes(q));
       if (!items.length) return null;
       const id = s.name + '/' + key;
       // "tables" starts open; its key being in the set means the user closed it.
@@ -142,17 +138,17 @@ function renderTree() {
           title: o.args != null ? `${o.name}(${o.args})` : o.size != null ? `${o.name} · ${bytes(o.size)}` : o.name,
           onclick: () => go({ schema: s.name, kind, name, tab: '' }),
         },
-        icon(GROUP_ICONS[kind]),
+        icon(KIND_ICONS[kind]),
         h('span', { class: 'name' }, o.name),
-        o.rows >= 0 && h('span', { class: 'count' }, short(o.rows)));
+        o.rows != null && o.rows >= 0 && h('span', { class: 'count' }, short(o.rows)));
       }));
     });
     if (q && !groups.some(Boolean)) return null;
     const id = 'schema/' + s.name;
-    const open = q ? true : s.name === 'public' ? !state.open.has(id) : state.open.has(id) || r.schema === s.name;
+    const open = q ? true : s.name === engine().defaultSchema || state.tree.length === 1 ? !state.open.has(id) : state.open.has(id) || r.schema === s.name;
     return branch(id, s.name, s.tables.length, open, () => [
       h('div', { class: 'node' + (r.schema === s.name && !r.kind ? ' sel' : ''), onclick: () => go({ schema: s.name, kind: '', name: '', tab: '' }) },
-        icon('diagram'), h('span', { class: 'name' }, 'Diagram & overview')),
+        icon('diagram'), h('span', { class: 'name' }, engine().tabs[''].includes('Diagram') ? 'Diagram & overview' : 'Overview')),
       groups,
     ]);
   });
@@ -166,26 +162,25 @@ async function loadTree() {
     state.tree = await api('tree', { db: r.db });
     state.treeDb = r.db;
     renderTree();
+    if (engine().sizes) loadSizes(r.db, state.tree);
   } catch (e) {
     $('#tree').replaceChildren(h('div', { class: 'error' }, e.message));
   }
 }
 
+// Fills in row counts and sizes where the database is slow to give them.
+async function loadSizes(db, tree) {
+  const sizes = await api('sizes', { db }).catch(() => []);
+  if (tree !== state.tree) return;
+  const of = new Map(sizes.map((o) => [o.name, o]));
+  for (const s of tree) for (const t of s.tables) Object.assign(t, of.get(t.name));
+  if ($('#tabs .sel')?.textContent === 'Overview') render();
+  else renderTree();
+}
+
 // ---------- page frame ----------
 
-function tabsFor(kind) {
-  switch (kind) {
-    case 'table':
-    case 'foreign': return ['Browse', 'Structure', 'SQL', 'Export', 'Info'];
-    case 'view': return ['Browse', 'Structure', 'SQL', 'Export', 'Definition'];
-    case 'matview': return ['Browse', 'Structure', 'SQL', 'Export', 'Definition', 'Info'];
-    case 'sequence': return ['Browse', 'SQL'];
-    case 'function':
-    case 'type': return ['Definition', 'SQL'];
-    default: return r_hasSchema() ? ['Overview', 'Diagram', 'SQL'] : ['SQL'];
-  }
-}
-const r_hasSchema = () => Boolean(route().schema);
+const tabsFor = (r) => (r.kind || r.schema ? engine().tabs[r.kind] : null) || ['SQL'];
 
 let renderSeq = 0;
 
@@ -198,19 +193,19 @@ async function render() {
   const schema = state.tree.find((s) => s.name === r.schema);
   let label = r.name;
   if (r.kind === 'function' || r.kind === 'type') {
-    label = schema?.[r.kind + 's'].find((o) => o.oid === r.name)?.name || r.name;
+    label = schema?.[r.kind + 's']?.find((o) => o.oid === r.name)?.name || r.name;
   }
   const crumb = (k, v) => v && [h('span', { class: 'sep' }, icon('right')), k + ': ', h('b', null, v)];
   $('#crumbs').replaceChildren(...[
-    'PostgreSQL ', h('b', null, state.info.version), ' @ ', state.info.host,
-    crumb('Database', r.db), crumb('Schema', r.schema), crumb(r.kind || 'Object', label),
+    state.info.product + ' ', h('b', null, state.info.version), ' @ ', state.info.host,
+    crumb('Database', r.db), r.schema !== r.db && crumb('Schema', r.schema), crumb(r.kind || 'Object', label),
   ].flat().filter(Boolean));
   document.title = (label || r.schema || r.db) + ' · pgpeek';
 
-  const tabs = tabsFor(r.kind);
+  const tabs = tabsFor(r);
   const tab = tabs.find((t) => t.toLowerCase() === r.tab) || tabs[0];
   $('#tabs').replaceChildren(...tabs.map((t) =>
-    h('a', { href: href({ ...r, tab: t.toLowerCase() }), class: t === tab ? 'sel' : '' }, t)));
+    h('a', { href: href({ ...r, tab: t.toLowerCase(), at: '' }), class: t === tab ? 'sel' : '' }, t === 'SQL' ? engine().lang : t)));
 
   const view = h('div', { id: 'view' }, h('div', { class: 'pad muted' }, 'Loading…'));
   $('#view').replaceWith(view);
@@ -228,7 +223,7 @@ async function render() {
 
 // ---------- grid ----------
 
-const NUMERIC = /^(smallint|integer|bigint|numeric|real|double precision|oid)$/;
+const NUMERIC = /^((tiny|small|medium|big|var)?int(eger)?|numeric|decimal|real|double|float|long|oid|counter|seconds)\b(?!.*\|)/i;
 const cellText = (v) => (v !== null && typeof v === 'object' ? v.v : v);
 
 function cell(v, col) {
@@ -275,12 +270,12 @@ function grid(columns, rows, { onSort, sort, dir, actions, fks } = {}) {
 
 // ---------- tables ----------
 
-const tableKey = (r) => [r.db, r.schema, r.name].join('.');
+const tableKey = (r) => JSON.stringify([r.db, r.schema, r.kind, r.name]);
 const browseState = (r) => (state.browse[tableKey(r)] ||= { offset: 0, limit: 50, sort: '', dir: 'asc', filters: [], search: '', hidden: new Set() });
 // Unsaved edits, kept while paging and switching tables.
 const pendingFor = (r) => (state.pending[tableKey(r)] ||= { updates: new Map(), deletes: new Map(), inserts: [] });
 const changeCount = (p) => p.updates.size + p.deletes.size + p.inserts.length;
-const target = (r) => ({ db: r.db, schema: r.schema, table: r.name });
+const target = (r) => ({ db: r.db, schema: r.schema, table: r.name, kind: r.kind });
 
 // Table structure rarely changes, so paging does not fetch it again.
 function structure(r) {
@@ -292,8 +287,6 @@ function rowParams(r, b) {
   return { ...target(r), sort: b.sort, dir: b.dir, filters: JSON.stringify(b.filters), search: b.search };
 }
 
-const OPS = ['=', '!=', '<', '>', '<=', '>=', 'like', 'ilike', 'is null', 'is not null'];
-
 async function browse(r) {
   const b = browseState(r);
   const [data, meta] = await Promise.all([
@@ -301,7 +294,7 @@ async function browse(r) {
     r.kind === 'sequence' ? { columns: [], fks: [] } : structure(r),
   ]);
   const p = pendingFor(r);
-  const writable = state.info.write && r.kind === 'table';
+  const writable = state.info.write && engine().editable.includes(r.kind);
   const editable = writable && data.pk.length > 0;
   const info = Object.fromEntries(meta.columns.map((c) => [c.name, c]));
   const index = Object.fromEntries(data.columns.map((c, i) => [c.name, i]));
@@ -314,10 +307,15 @@ async function browse(r) {
   for (const f of meta.fks) {
     if (f.columns.length !== 1) continue;
     fks[f.columns[0]] = (value) => {
-      const to = { ...r, schema: f.schema, name: f.table, kind: 'table', tab: 'browse' };
+      const to = { ...r, db: f.db || r.db, schema: f.schema, name: f.table, kind: 'table', tab: 'browse' };
       Object.assign(browseState(to), { offset: 0, search: '', filters: [{ column: f.refColumns[0], op: '=', value }] });
       go(to);
     };
+  }
+
+  // Columns that name another object, such as Redis keys.
+  for (const [column, kind] of Object.entries(data.links || {})) {
+    fks[column] = (value) => go({ ...r, kind, name: value, tab: 'browse' });
   }
 
   const holder = h('div', { class: 'scroll' });
@@ -331,11 +329,12 @@ async function browse(r) {
     if (td.querySelector('.edit')) return;
     const c = info[col.name];
     let input;
-    if (c?.enum || col.type === 'boolean') {
+    const bool = engine().booleans && col.type === 'boolean';
+    if (c?.enum || bool) {
       const options = c?.enum || ['true', 'false'];
       input = h('select', null, h('option', { value: '' }, '—'), options.map((v) => h('option', { value: v }, v)));
-      if (col.type === 'boolean' && current != null) current = /^t/.test(current) ? 'true' : 'false';
-    } else if (/json|xml|\[\]/.test(col.type) || String(current ?? '').length > 60 || String(current ?? '').includes('\n')) {
+      if (bool && current != null) current = /^t/.test(current) ? 'true' : 'false';
+    } else if (/json|xml|\[\]|object|array|</.test(col.type) || String(current ?? '').length > 60 || String(current ?? '').includes('\n')) {
       input = h('textarea', { rows: 4 });
     } else {
       input = h('input', { type: 'text' });
@@ -396,7 +395,7 @@ async function browse(r) {
           td = cell(v, col);
         }
         if (changed) td.classList.add('changed');
-        if (!locked && !deleted && !info[col.name]?.generated) {
+        if (!locked && !deleted && !info[col.name]?.generated && !info[col.name]?.locked) {
           td.dataset.edit = id + col.name;
           td.title = 'Double-click to edit';
           td.ondblclick = async () => {
@@ -453,8 +452,9 @@ async function browse(r) {
       h('thead', null, h('tr', null,
         writable && h('th', { class: 'tick' }, editable && all),
         columns.map((c) => h('th', {
-          class: 'sortable',
+          class: engine().sort ? 'sortable' : '',
           onclick: () => {
+            if (!engine().sort) return;
             b.dir = b.sort === c.name && b.dir === 'asc' ? 'desc' : 'asc';
             b.sort = c.name;
             page(0);
@@ -477,15 +477,51 @@ async function browse(r) {
     ];
     try {
       await api('change', null, { ...target(r), changes });
-      delete state.pending[tableKey(r)];
-      await render();
-    } catch (e) { fail(e); }
+      saved();
+    } catch (e) {
+      // Some servers cannot undo a batch: forget the edits that were saved, so
+      // that saving again does not repeat them.
+      const ids = [...p.deletes.keys()].map((id) => [p.deletes, id]).concat([...p.updates.keys()].map((id) => [p.updates, id]));
+      const applied = new Set(e.applied);
+      ids.forEach(([map, id], i) => applied.has(i) && map.delete(id));
+      p.inserts = p.inserts.filter((_, i) => !applied.has(ids.length + i));
+      if (applied.size) { state.failed = e; await render(); } else fail(e);
+    }
+  }
+
+  function saved() {
+    delete state.pending[tableKey(r)];
+    delete state.struct[tableKey(r)];
+    return render();
+  }
+
+  // Documents have fields the grid does not show, so they can be edited whole.
+  function editDocument(id) {
+    const text = h('textarea', { class: 'doc', spellcheck: 'false' });
+    const note = h('div', { class: 'error', hidden: true });
+    const submit = async () => {
+      const change = id ? { action: 'replace', key: JSON.parse(id), doc: text.value } : { action: 'insert', doc: text.value };
+      try {
+        await api('change', null, { ...target(r), changes: [change] });
+        $('#dialog').close();
+        delete state.struct[tableKey(r)];
+        await render();
+      } catch (e) { note.textContent = e.message; note.hidden = false; }
+    };
+    text.value = '{\n  \n}';
+    const open = () => dialog(id ? 'Edit document' : 'New document', text, note,
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: submit }, 'Save'),
+        h('span', { class: 'muted' }, 'Accepts ObjectId("…"), ISODate("…") and NumberLong(…).')));
+    if (!id) return open();
+    api('row', { ...target(r), key: id }).then((full) => { text.value = full.doc; open(); }).catch(fail);
   }
 
   function toolbar() {
     const n = changeCount(p);
     actions.replaceChildren(...[
       writable && h('button', { onclick: () => { p.inserts.unshift({}); draw(); holder.scrollTop = 0; } }, icon('plus'), 'Add record'),
+      writable && engine().documents && !selected.size && h('button', { onclick: () => editDocument() }, icon('plus'), 'Add JSON'),
+      engine().documents && selected.size === 1 && h('button', { onclick: () => editDocument([...selected][0]) }, 'Edit JSON'),
       selected.size > 0 && h('button', {
         class: 'danger',
         onclick: () => {
@@ -500,8 +536,8 @@ async function browse(r) {
             if (!selected.has(JSON.stringify(keyOf(row)))) continue;
             const copy = {};
             data.columns.forEach((c, i) => {
-              const def = info[c.name];
-              const auto = def.identity || def.generated || /^nextval\(/.test(def.default || '');
+              const def = info[c.name] || {};
+              const auto = def.identity || (def.locked && def.default) || def.generated || /^nextval\(/.test(def.default || '');
               if (!auto && typeof row[i] !== 'object') copy[c.name] = row[i];
               else if (!auto && row[i] === null) copy[c.name] = null;
             });
@@ -535,7 +571,7 @@ async function browse(r) {
     const fields = [];
     const add = (f = { column: data.columns[0].name, op: '=', value: '' }) => {
       const column = h('select', null, data.columns.map((c) => h('option', { value: c.name, selected: c.name === f.column }, c.name)));
-      const op = h('select', null, OPS.map((o) => h('option', { value: o, selected: o === f.op }, o)));
+      const op = h('select', null, engine().ops.map((o) => h('option', { value: o, selected: o === f.op }, o)));
       const value = h('input', { type: 'text', value: f.value, placeholder: 'value' });
       const field = { column, op, value };
       const line = h('div', { class: 'row' }, column, op, value,
@@ -562,27 +598,28 @@ async function browse(r) {
       onchange: (e) => { e.target.checked ? b.hidden.delete(c.name) : b.hidden.add(c.name); draw(); },
     }), ' ' + c.name)));
 
-  const total = data.exact ? data.total.toLocaleString() : (data.total > 100000 && b.filters.length + b.search.length ? 'over 100,000' : '~' + data.total.toLocaleString());
+  const total = data.total === null ? 'many' : data.exact ? data.total.toLocaleString() : data.capped ? 'over 100,000' : '~' + data.total.toLocaleString();
   const last = data.offset + data.rows.length;
-  const more = data.exact ? last < data.total : data.rows.length === data.limit;
 
   draw();
+  if (state.failed) { fail(state.failed); state.failed = null; }
   return [
     h('div', { class: 'bar' },
-      h('button', { onclick: toggle('filters', filterForm) }, icon('filter'), b.filters.length ? `Filters (${b.filters.length})` : 'Filters'),
+      engine().ops && h('button', { onclick: toggle('filters', filterForm) }, icon('filter'), b.filters.length ? `Filters (${b.filters.length})` : 'Filters'),
       h('button', { onclick: toggle('columns', columnList) }, icon('columns'), 'Columns'),
-      search,
+      engine().search && search,
       actions,
       h('div', { class: 'row pager' },
       h('span', { class: 'muted' }, `${data.rows.length ? `${data.offset + 1}–${last}` : '0'} of ${total} · ${data.ms} ms`),
       h('select', { onchange: (e) => { b.limit = Number(e.target.value); page(0); } },
         [25, 50, 100, 250, 500].map((n) => h('option', { value: n, selected: n === b.limit }, `${n} rows`))),
       h('button', { disabled: b.offset === 0, onclick: () => page(b.offset - b.limit), title: 'Previous page' }, icon('left')),
-      h('button', { disabled: !more, onclick: () => page(b.offset + b.limit), title: 'Next page' }, icon('right')),
+      h('button', { disabled: !data.more, onclick: () => page(b.offset + b.limit), title: 'Next page' }, icon('right')),
       h('button', { title: 'Reload', onclick: () => render() }, icon('refresh')))),
     panel,
     error,
-    writable && !editable && h('div', { class: 'bar muted' }, 'No primary key: records can be added, but not edited or deleted here. Use the SQL tab.'),
+    data.note && h('div', { class: 'bar muted' }, data.note),
+    writable && !editable && h('div', { class: 'bar muted' }, 'No primary key: records can be added, but not edited or deleted here. Use the ' + engine().lang + ' tab.'),
     holder,
   ];
 }
@@ -608,7 +645,7 @@ const VIEWS = {
         c.comment,
       ]), [4, 6]),
       section('Indexes', s.indexes, () => objectTable(['Name', 'Definition', 'Size', 'Scans'],
-        s.indexes.map((i) => [i.name, i.def, bytes(i.size), String(i.scans)]), [1])),
+        s.indexes.map((i) => [i.name, i.def, bytes(i.size), String(i.scans ?? '')]), [1])),
       section('Constraints', s.constraints, () => objectTable(['Name', 'Definition'], s.constraints.map((c) => [c.name, c.def]), [1])),
       section('Referenced by', s.referencedBy, () => objectTable(['Table', 'Constraint', 'Definition'],
         s.referencedBy.map((c) => [c.from, c.name, c.def]), [2])));
@@ -619,13 +656,13 @@ const VIEWS = {
     const size = (k) => k.endsWith('Bytes');
     return h('div', { class: 'scroll pad' },
       h('h3', null, 'Storage and activity'),
-      objectTable(['Property', 'Value'], Object.entries(s.stats).map(([k, v]) => [k, v == null ? '—' : size(k) ? bytes(v) : String(v)])),
+      objectTable(['Property', 'Value'], (Array.isArray(s.stats) ? s.stats : Object.entries(s.stats)).map(([k, v]) => [k, v == null ? '—' : size(k) ? bytes(v) : String(v)])),
       section('Privileges', s.privileges, () => objectTable(['Role', 'Privileges'], s.privileges.map((p) => [p.grantee, p.privileges]), [1])));
   },
 
   async Definition(r) {
     const text = await api('definition', r.kind === 'function' || r.kind === 'type'
-      ? { db: r.db, kind: r.kind, oid: r.name } : { ...target(r), kind: r.kind });
+      ? { ...target(r), oid: r.name } : target(r));
     return h('div', { class: 'scroll pad' }, h('pre', null, text));
   },
 
@@ -639,36 +676,38 @@ const VIEWS = {
   },
 
   SQL(r) {
-    const quote = (s) => '"' + s.replaceAll('"', '""') + '"';
-    const template = ['table', 'view', 'matview', 'foreign', 'sequence'].includes(r.kind)
-      ? `select * from ${quote(r.schema)}.${quote(r.name)} limit 100;` : null;
+    const q = engine().quote;
+    const quote = (s) => (engine().id === 'mongodb' ? JSON.stringify(s) : q + s.replaceAll(q, q + q) + q);
+    const template = engine().template && ['table', 'view', 'matview', 'foreign', 'sequence'].includes(r.kind)
+      ? engine().template.replace(/\{(schema|table)\}/g, (_, part) => quote(part === 'schema' ? r.schema : r.name)) : null;
     const editor = h('textarea', { id: 'sql', spellcheck: 'false' });
     editor.value = state.sql;
     const out = h('div', { class: 'scroll' });
     const status = h('span', { class: 'muted' });
     let result = null;
-    const history = () => JSON.parse(localStorage.getItem('pgpeek.history') || '[]');
+    const history = () => JSON.parse(localStorage.getItem(storeKey('history')) || '[]');
     const past = h('select', { onchange: () => { if (past.value) { editor.value = history()[past.value]; editor.oninput(); } past.value = ''; } });
     const listHistory = () => past.replaceChildren(h('option', { value: '' }, 'History'),
       ...history().map((q, i) => h('option', { value: i }, q.replace(/\s+/g, ' ').slice(0, 80))));
 
-    const run = async (prefix = '', readOnly = false) => {
+    const run = async (explain = '') => {
       // Run the selection if there is one.
       const sql = editor.value.slice(editor.selectionStart, editor.selectionEnd).trim() || editor.value.trim();
       if (!sql) return;
       status.textContent = 'Running…';
       try {
-        const d = await api('query', null, { db: r.db, sql: prefix + sql, readOnly });
-        localStorage.setItem('pgpeek.history', JSON.stringify([sql, ...history().filter((q) => q !== sql)].slice(0, 50)));
+        const d = await api('query', null, { db: r.db, sql, explain });
+        localStorage.setItem(storeKey('history'), JSON.stringify([sql, ...history().filter((q) => q !== sql)].slice(0, 50)));
         listHistory();
         result = d.columns ? d : null;
         download.disabled = !result;
         status.textContent = `${d.command} · ${d.ms} ms${d.truncated ? ' · showing first 1,000 rows' : ''}`;
         if (!d.columns) out.replaceChildren(h('div', { class: 'pad muted' }, 'Done.'));
-        else if (prefix) out.replaceChildren(h('pre', { class: 'pad' }, d.rows.map((row) => cellText(row[0])).join('\n')));
+        else if (explain && d.columns.length === 1) out.replaceChildren(h('pre', { class: 'pad' }, d.rows.map((row) => cellText(row[0])).join('\n')));
         else out.replaceChildren(grid(d.columns, d.rows));
         // The statement may have changed tables.
-        if (!readOnly && state.info.write && /\b(create|alter|drop)\b/i.test(sql)) { state.struct = {}; await loadTree(); }
+        const reload = /^[SC]QL$/.test(engine().lang) ? /\b(create|alter|drop)\b/i.test(sql) : true;
+        if (!explain && state.info.write && reload) { state.struct = {}; await loadTree(); }
       } catch (e) {
         status.textContent = '';
         out.replaceChildren(h('div', { class: 'error' }, e.message));
@@ -684,19 +723,18 @@ const VIEWS = {
       },
     }, icon('download'), 'CSV');
     listHistory();
-    editor.oninput = () => { state.sql = editor.value; localStorage.setItem('pgpeek.sql', state.sql); };
+    editor.oninput = () => { state.sql = editor.value; localStorage.setItem(storeKey('sql'), state.sql); };
     editor.onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); run(); } };
     return [
       editor,
       h('div', { class: 'bar' },
         h('button', { class: 'primary', onclick: () => run() }, icon('play'), 'Run', h('kbd', null, '⌘ Enter')),
-        h('button', { onclick: () => run('explain ', true) }, 'Explain'),
-        // Read-only, so that analysing a write can never apply it.
-        h('button', { onclick: () => run('explain (analyze, buffers) ', true) }, 'Analyze'),
+        (engine().explain || []).map((name) => h('button', { onclick: () => run(name) }, name)),
         past,
-        template && h('button', { onclick: () => { editor.value = template; editor.oninput(); run(); } }, `Select from ${r.name}`),
+        template && h('button', { onclick: () => { editor.value = template; editor.oninput(); run(); } }, `Query ${r.name}`),
         download,
         h('span', { class: 'grow' }), status),
+      engine().hint && h('div', { class: 'hint muted' }, engine().hint),
       out,
     ];
   },
@@ -705,11 +743,13 @@ const VIEWS = {
     const s = state.tree.find((x) => x.name === r.schema);
     if (!s) throw new Error('Schema not found');
     const link = (t) => h('a', { href: href({ ...r, kind: 'table', name: t.name, tab: 'browse' }) }, t.name);
-    const tables = [...s.tables].sort((a, b) => (b.size || 0) - (a.size || 0));
+    const tables = [...(s.tables || [])].sort((a, b) => (b.size || 0) - (a.size || 0));
+    const sized = tables.some((t) => t.size != null);
+    const label = engine().groups[0].label;
     return h('div', { class: 'scroll pad' },
-      h('p', { class: 'muted' }, `${tables.length} tables · ${bytes(tables.reduce((n, t) => n + (t.size || 0), 0))} (largest first)`),
-      objectTable(['Table', 'Rows (estimate)', 'Size'], tables.map((t) => [
-        link(t), t.rows >= 0 ? t.rows.toLocaleString() : 'not analyzed', t.partitioned ? 'partitioned' : bytes(t.size),
+      h('p', { class: 'muted' }, `${tables.length} ${label.toLowerCase()}` + (sized ? ` · ${bytes(tables.reduce((n, t) => n + (t.size || 0), 0))} (largest first)` : '')),
+      objectTable([label, 'Rows (estimate)', 'Size'], tables.map((t) => [
+        link(t), t.rows == null ? '—' : t.rows >= 0 ? t.rows.toLocaleString() : 'not analyzed', t.partitioned ? 'partitioned' : bytes(t.size),
       ])));
   },
 
@@ -718,9 +758,18 @@ const VIEWS = {
 
 // ---------- schema diagram ----------
 
+// Long type names would push the column's name out of the card.
+const shortType = (t) => t.replace(/^"(.*)"$/, '$1').replace('character varying', 'varchar').replace('double precision', 'double')
+  .replace(/^(timestamp|time)(\(\d\))? without time zone/, '$1$2').replace(/^(timestamp|time)(\(\d\))? with time zone/, '$1tz$2');
+
 async function Diagram(r) {
-  const d = await api('diagram', { db: r.db, schema: r.schema });
+  const key = JSON.stringify(['diagram', r.db, r.schema]);
+  const d = await (state.struct[key] ||= api('diagram', { db: r.db, schema: r.schema }).catch((e) => { delete state.struct[key]; throw e; }));
   if (!d.tables.length) return h('div', { class: 'pad muted' }, 'No tables in this schema.');
+  const large = d.tables.length > 25;
+  if (r.at ? r.at !== 'all' : large) return SchemaMap({ ...r, tab: 'diagram' }, d);
+  // In a large schema, links that most tables have show only on hover.
+  const shared = large ? schemaMap(d).shared : new Set();
 
   // Put referenced tables to the left of the tables that point at them.
   const level = Object.fromEntries(d.tables.map((t) => [t.name, 0]));
@@ -747,7 +796,7 @@ async function Diagram(r) {
     const el = h('div', { class: 'card', style: `left:${16 + col * 290}px;top:${y}px` },
       h('h4', { title: 'Drag to move, double-click to browse' }, t.name),
       t.columns.map((c) => h('div', { class: [c.pk && 'pk', c.fk && 'fk'].filter(Boolean).join(' '), 'data-col': c.name },
-        h('span', null, c.name), h('span', null, c.type))));
+        h('span', { title: c.name }, c.name), h('span', { title: c.type }, shortType(c.type)))));
     cards[t.name] = el;
     columns.push(el);
     y += height + 18;
@@ -756,6 +805,7 @@ async function Diagram(r) {
 
   const paths = d.links.map((l) => {
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    if (shared.has(l.to)) p.classList.add('quiet');
     svg.append(p);
     return { ...l, p };
   });
@@ -795,16 +845,19 @@ async function Diagram(r) {
     };
   }
 
-  const scroller = h('div', { class: 'scroll' }, canvas);
   // Cards can only be measured once they are in the page.
   requestAnimationFrame(draw);
-  return scroller;
+  const bar = d.tables.length > 12 && h('div', { class: 'bar' },
+    h('span', { class: 'muted' }, shared.size ? `Point at a table to see its links to ${[...shared].join(', ')}` : ''),
+    h('span', { class: 'grow' }), h('button', { onclick: () => go({ at: 'map' }) }, 'Show map'));
+  return [bar, h('div', { class: 'scroll' }, canvas)];
 }
 
 // ---------- start ----------
 
 async function start() {
   state.info = await api('info');
+  state.sql = localStorage.getItem(storeKey('sql')) || engine().starter;
   const mode = $('#mode');
   mode.textContent = state.info.write ? 'WRITE' : 'READ-ONLY';
   mode.className = state.info.write ? 'write' : '';
@@ -816,7 +869,7 @@ async function start() {
   window.onbeforeunload = () => (Object.values(state.pending).some(changeCount) ? true : undefined);
   window.onhashchange = () => { $('#dialog').close(); render(); };
   if (!location.hash) {
-    history.replaceState(null, '', href({ db: state.info.current, schema: 'public' }));
+    history.replaceState(null, '', href({ db: state.info.current, schema: engine().defaultSchema }));
   }
   render();
 }

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pgpeek demo</title>
+<meta name="description" content="Try pgpeek on a sample record shop database. Everything runs inside this page.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f6f9f' stroke-width='2'%3E%3Cellipse cx='12' cy='5' rx='8' ry='3'/%3E%3Cpath d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<style>
+body { display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr); height: 100dvh; }
+.demo { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 9px 24px; background: #2340e0; color: #fff; font-size: 14px; }
+.demo span { flex: 1 1 280px; }
+.demo a { color: #fff; font-weight: 600; text-underline-offset: 3px; }
+@media (prefers-color-scheme: dark) { .demo { background: #1b2550; box-shadow: inset 0 -1px #35427d; } }
+@media (max-width: 700px) {
+  body { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .demo { padding: 9px 16px; }
+  aside { width: auto; max-height: 30dvh; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 16px; gap: 8px; }
+  aside .brand, aside .lbl, aside #database { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="demo"><span>A demo on a made-up record shop. Change anything: it all stays in this page and resets when you reload.</span> <a href="../#install">Install pgpeek</a> <a href="../">Back to the site</a></div>
+<aside>
+  <div class="brand">pgpeek <span id="mode"></span></div>
+  <label class="lbl" for="database">Database</label>
+  <select id="database"></select>
+  <div class="row">
+    <input id="find" type="search" placeholder="Search objects" autocomplete="off">
+    <button id="refresh" title="Reload tree"></button>
+  </div>
+  <nav id="tree"></nav>
+</aside>
+<main>
+  <header id="crumbs"></header>
+  <div id="tabs"></div>
+  <div id="view"></div>
+</main>
+<dialog id="dialog"></dialog>
+<script src="lib/sql-wasm.js"></script>
+<script src="server.js"></script>
+<script src="map.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -16,3 +16,5 @@ done
 cd dist
 if command -v sha256sum >/dev/null; then sha256sum pgpeek_* > checksums.txt
 else shasum -a 256 pgpeek_* > checksums.txt; fi
+# Smaller downloads for get.sh, which checks the checksum after unpacking.
+for file in pgpeek_darwin_* pgpeek_linux_*; do gzip -9 -k "$file"; done

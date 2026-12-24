@@ -1,6 +1,6 @@
 package main
 
-// Terminal screen: logo, URL prompt, spinner and status panel.
+// Terminal screen: logo, spinner and status panel.
 
 import (
 	"bufio"
@@ -8,10 +8,8 @@ import (
 	"net"
 	neturl "net/url"
 	"os"
-	"os/signal"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -65,49 +63,24 @@ func banner() {
 			fmt.Println("  " + paint(fmt.Sprintf("38;5;%d", gradient[i]), line))
 		}
 	}
-	fmt.Printf("\n  %s %s\n\n", bold("PostgreSQL & Neon, in your browser"), dim("v"+version))
-}
-
-// askURL reads the database URL without echoing it, so the password stays off
-// the screen and out of the shell history.
-func askURL() (string, error) {
-	fd := int(os.Stdin.Fd())
-	state, err := term.GetState(fd)
-	if err != nil {
-		return "", err
-	}
-	interrupted := make(chan os.Signal, 1)
-	signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
-	defer func() { signal.Stop(interrupted); close(done) }()
-	go func() {
-		select {
-		case <-interrupted:
-			term.Restore(fd, state)
-			fmt.Println()
-			os.Exit(130)
-		case <-done:
-		}
-	}()
-
-	fmt.Println("  Paste your database URL and press Enter " + dim("(input is hidden)"))
-	fmt.Print("  " + cyan("❯ "))
-	raw, err := term.ReadPassword(fd)
-	// Tolerate a quoted URL, or a whole `psql '...'` command as Neon shows it.
-	url := strings.TrimSpace(string(raw))
-	url = strings.Trim(strings.TrimPrefix(url, "psql "), `'"`)
-	if url == "" {
-		fmt.Println()
-	} else {
-		fmt.Println(dim("received " + redact(url)))
-	}
-	fmt.Println()
-	return url, err
+	fmt.Printf("\n  %s %s\n\n", bold("Your databases, in your browser"), dim("v"+version))
 }
 
 // redact keeps only what is safe to show from a connection URL.
 func redact(url string) string {
+	if path, ok := sqlitePath(url); ok {
+		return path
+	}
 	u, err := neturl.Parse(url)
+	// With an unescaped @, ? or # in the password, part of it would pass for the host.
+	if n := strings.Count(url, "@"); n > 1 || n == 1 && err == nil && u.User == nil || n == 1 && strings.ContainsAny(url[:strings.Index(url, "@")], "?#") {
+		return "connection string"
+	}
+	if err != nil {
+		if m := multiHost.FindStringSubmatch(url); m != nil {
+			return m[3] + m[4]
+		}
+	}
 	if err != nil || u.Host == "" {
 		return "connection string"
 	}
@@ -142,28 +115,23 @@ func spin(label string) (stop func()) {
 	return func() { close(quit); <-done }
 }
 
-type session struct {
-	url, database, host, user, version string
-	tables                             int
-	write                              bool
-	took                               time.Duration
-}
-
-func panel(s session) {
+func panel(s *Info, url string, write bool, took time.Duration) {
 	mode := green("read-only")
-	if s.write {
+	if write {
 		mode = yellow("editing enabled") + dim("  (--read-only to block changes)")
 	}
-	row := func(k, v string) { fmt.Printf("  %s  %s %s\n", cyan("│"), dim(fmt.Sprintf("%-9s", k)), v) }
-	fmt.Printf("  %s %s\n", green("●"), bold("Connected")+dim(fmt.Sprintf(" in %d ms", s.took.Milliseconds())))
+	row := func(k, v string) { fmt.Printf("  %s  %s %s\n", cyan("│"), dim(fmt.Sprintf("%-11s", k)), v) }
+	fmt.Printf("  %s %s\n", green("●"), bold("Connected")+dim(fmt.Sprintf(" in %d ms", took.Milliseconds())))
 	fmt.Println("  " + cyan("│"))
-	row("database", s.database)
-	row("server", "PostgreSQL "+s.version+" @ "+s.host)
-	row("user", s.user)
-	row("tables", fmt.Sprint(s.tables))
+	row("database", s.Current)
+	row("server", s.Product+" "+s.Version+" @ "+s.Host)
+	if s.User != "" {
+		row("user", s.User)
+	}
+	row(s.Counted, fmt.Sprint(s.Tables))
 	row("mode", mode)
 	fmt.Println("  " + cyan("│"))
-	row("open", link(s.url, bold(cyan(s.url)))+dim("  ("+clickKey+"+click)"))
+	row("open", link(url, bold(cyan(url)))+dim("  ("+clickKey+"+click)"))
 	fmt.Println()
 }
 
@@ -195,7 +163,11 @@ func commands(url string, quit func()) {
 	}()
 }
 
-func fatal(what string, err error) {
+func failed(what string, err error) {
 	fmt.Fprintf(os.Stderr, "  %s %s\n    %v\n\n", red("✗"), bold(what), err)
+}
+
+func fatal(what string, err error) {
+	failed(what, err)
 	os.Exit(1)
 }

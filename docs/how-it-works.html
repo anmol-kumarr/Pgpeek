@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How pgpeek works</title>
+<meta name="description" content="What pgpeek does when you open a database, press Save or run a query, and what it does to keep your data safe.">
+<link rel="canonical" href="https://anmol-kumarr.github.io/Pgpeek/how-it-works.html">
+<meta property="og:title" content="How pgpeek works">
+<meta property="og:image" content="https://anmol-kumarr.github.io/Pgpeek/site/img/share.png">
+<meta name="theme-color" content="#2340e0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0f1a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232340e0' stroke-width='2'%3E%3Cellipse cx='12' cy='5' rx='8' ry='3'/%3E%3Cpath d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/%3E%3C/svg%3E">
+<link rel="preload" href="site/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+
+<header class="hero small-hero">
+  <div class="wrap">
+    <a class="home" href="./"><svg class="logo" viewBox="0 0 490 116" role="img" aria-label="pgpeek home"><defs><linearGradient id="rows" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="120"><stop offset="0.0000" stop-color="#00ffff"/><stop offset="0.1667" stop-color="#00ffff"/><stop offset="0.1667" stop-color="#00d7ff"/><stop offset="0.3333" stop-color="#00d7ff"/><stop offset="0.3333" stop-color="#00afff"/><stop offset="0.5000" stop-color="#00afff"/><stop offset="0.5000" stop-color="#0087ff"/><stop offset="0.6667" stop-color="#0087ff"/><stop offset="0.6667" stop-color="#5f87ff"/><stop offset="0.8333" stop-color="#5f87ff"/><stop offset="0.8333" stop-color="#8787ff"/><stop offset="1.0000" stop-color="#8787ff"/></linearGradient></defs><path class="edge" stroke="url(#rows)" d="M60 8.5L66.5 8.5M66.5 8.5L66.5 20M60 11.5L63.5 11.5M63.5 11.5L63.5 20M150 8.5L156.5 8.5M156.5 8.5L156.5 20M150 11.5L153.5 11.5M153.5 11.5L153.5 20M230 8.5L236.5 8.5M236.5 8.5L236.5 20M230 11.5L233.5 11.5M233.5 11.5L233.5 20M320 8.5L326.5 8.5M326.5 8.5L326.5 20M320 11.5L323.5 11.5M323.5 11.5L323.5 20M400 8.5L406.5 8.5M406.5 8.5L406.5 20M400 11.5L403.5 11.5M403.5 11.5L403.5 20M430 8.5L436.5 8.5M436.5 8.5L436.5 20M430 11.5L433.5 11.5M433.5 11.5L433.5 20M480 8.5L486.5 8.5M486.5 8.5L486.5 20M480 11.5L483.5 11.5M483.5 11.5L483.5 20M30 28.5L23.5 28.5M23.5 28.5L23.5 40M30 31.5L26.5 31.5M26.5 31.5L26.5 40M30 28.5L40 28.5M30 31.5L40 31.5M40 28.5L50 28.5M40 31.5L50 31.5M70 28.5L76.5 28.5M76.5 28.5L76.5 40M70 31.5L73.5 31.5M73.5 31.5L73.5 40M110 28.5L103.5 28.5M103.5 28.5L103.5 40M110 31.5L106.5 31.5M106.5 31.5L106.5 40M110 28.5L120 28.5M110 31.5L120 31.5M120 28.5L130 28.5M120 31.5L130 31.5M130 28.5L140 28.5M130 31.5L140 31.5M140 28.5L150 28.5M140 31.5L150 31.5M150 31.5L156.5 31.5M156.5 31.5L156.5 20M150 28.5L153.5 28.5M153.5 28.5L153.5 20M200 28.5L193.5 28.5M193.5 28.5L193.5 40M200 31.5L196.5 31.5M196.5 31.5L196.5 40M200 28.5L210 28.5M200 31.5L210 31.5M210 28.5L220 28.5M210 31.5L220 31.5M240 28.5L246.5 28.5M246.5 28.5L246.5 40M240 31.5L243.5 31.5M243.5 31.5L243.5 40M280 28.5L273.5 28.5M273.5 28.5L273.5 40M280 31.5L276.5 31.5M276.5 31.5L276.5 40M280 28.5L290 28.5M280 31.5L290 31.5M290 28.5L300 28.5M290 31.5L300 31.5M300 28.5L310 28.5M300 31.5L310 31.5M310 28.5L320 28.5M310 31.5L320 31.5M320 31.5L326.5 31.5M326.5 31.5L326.5 20M320 28.5L323.5 28.5M323.5 28.5L323.5 20M360 28.5L353.5 28.5M353.5 28.5L353.5 40M360 31.5L356.5 31.5M356.5 31.5L356.5 40M360 28.5L370 28.5M360 31.5L370 31.5M370 28.5L380 28.5M370 31.5L380 31.5M380 28.5L390 28.5M380 31.5L390 31.5M390 28.5L400 28.5M390 31.5L400 31.5M400 31.5L406.5 31.5M406.5 31.5L406.5 20M400 28.5L403.5 28.5M403.5 28.5L403.5 20M433.5 20L433.5 40M436.5 20L436.5 40M480 28.5L473.5 28.5M473.5 28.5L473.5 40M480 31.5L476.5 31.5M476.5 31.5L476.5 40M480 31.5L486.5 31.5M486.5 31.5L486.5 20M480 28.5L483.5 28.5M483.5 28.5L483.5 20M70 48.5L63.5 48.5M63.5 48.5L63.5 60M70 51.5L66.5 51.5M66.5 51.5L66.5 60M70 51.5L76.5 51.5M76.5 51.5L76.5 40M70 48.5L73.5 48.5M73.5 48.5L73.5 40M103.5 40L103.5 60M106.5 40L106.5 60M160 48.5L166.5 48.5M166.5 48.5L166.5 60M160 51.5L163.5 51.5M163.5 51.5L163.5 60M240 48.5L233.5 48.5M233.5 48.5L233.5 60M240 51.5L236.5 51.5M236.5 51.5L236.5 60M240 51.5L246.5 51.5M246.5 51.5L246.5 40M240 48.5L243.5 48.5M243.5 48.5L243.5 40M300 48.5L306.5 48.5M306.5 48.5L306.5 60M300 51.5L303.5 51.5M303.5 51.5L303.5 60M380 48.5L386.5 48.5M386.5 48.5L386.5 60M380 51.5L383.5 51.5M383.5 51.5L383.5 60M470 48.5L463.5 48.5M463.5 48.5L463.5 60M470 51.5L466.5 51.5M466.5 51.5L466.5 60M470 51.5L476.5 51.5M476.5 51.5L476.5 40M470 48.5L473.5 48.5M473.5 48.5L473.5 40M30 68.5L23.5 68.5M23.5 68.5L23.5 80M30 71.5L26.5 71.5M26.5 71.5L26.5 80M30 68.5L40 68.5M30 71.5L40 71.5M40 68.5L50 68.5M40 71.5L50 71.5M50 68.5L60 68.5M50 71.5L60 71.5M60 71.5L66.5 71.5M66.5 71.5L66.5 60M60 68.5L63.5 68.5M63.5 68.5L63.5 60M103.5 60L103.5 80M106.5 60L106.5 80M163.5 60L163.5 80M166.5 60L166.5 80M200 68.5L193.5 68.5M193.5 68.5L193.5 80M200 71.5L196.5 71.5M196.5 71.5L196.5 80M200 68.5L210 68.5M200 71.5L210 71.5M210 68.5L220 68.5M210 71.5L220 71.5M220 68.5L230 68.5M220 71.5L230 71.5M230 71.5L236.5 71.5M236.5 71.5L236.5 60M230 68.5L233.5 68.5M233.5 68.5L233.5 60M280 68.5L273.5 68.5M273.5 68.5L273.5 80M280 71.5L276.5 71.5M276.5 71.5L276.5 80M280 68.5L290 68.5M280 71.5L290 71.5M290 68.5L300 68.5M290 71.5L300 71.5M300 71.5L306.5 71.5M306.5 71.5L306.5 60M300 68.5L303.5 68.5M303.5 68.5L303.5 60M360 68.5L353.5 68.5M353.5 68.5L353.5 80M360 71.5L356.5 71.5M356.5 71.5L356.5 80M360 68.5L370 68.5M360 71.5L370 71.5M370 68.5L380 68.5M370 71.5L380 71.5M380 71.5L386.5 71.5M386.5 71.5L386.5 60M380 68.5L383.5 68.5M383.5 68.5L383.5 60M440 68.5L433.5 68.5M433.5 68.5L433.5 80M440 71.5L436.5 71.5M436.5 71.5L436.5 80M440 68.5L450 68.5M440 71.5L450 71.5M470 68.5L476.5 68.5M476.5 68.5L476.5 80M470 71.5L473.5 71.5M473.5 71.5L473.5 80M23.5 80L23.5 100M26.5 80L26.5 100M90 91.5L83.5 91.5M83.5 91.5L83.5 80M90 88.5L86.5 88.5M86.5 88.5L86.5 80M160 88.5L153.5 88.5M153.5 88.5L153.5 100M160 91.5L156.5 91.5M156.5 91.5L156.5 100M160 91.5L166.5 91.5M166.5 91.5L166.5 80M160 88.5L163.5 88.5M163.5 88.5L163.5 80M193.5 80L193.5 100M196.5 80L196.5 100M320 88.5L326.5 88.5M326.5 88.5L326.5 100M320 91.5L323.5 91.5M323.5 91.5L323.5 100M400 88.5L406.5 88.5M406.5 88.5L406.5 100M400 91.5L403.5 91.5M403.5 91.5L403.5 100M433.5 80L433.5 100M436.5 80L436.5 100M480 88.5L486.5 88.5M486.5 88.5L486.5 100M480 91.5L483.5 91.5M483.5 91.5L483.5 100M10 111.5L3.5 111.5M3.5 111.5L3.5 100M10 108.5L6.5 108.5M6.5 108.5L6.5 100M10 108.5L20 108.5M10 111.5L20 111.5M20 111.5L26.5 111.5M26.5 111.5L26.5 100M20 108.5L23.5 108.5M23.5 108.5L23.5 100M100 111.5L93.5 111.5M93.5 111.5L93.5 100M100 108.5L96.5 108.5M96.5 108.5L96.5 100M100 108.5L110 108.5M100 111.5L110 111.5M110 108.5L120 108.5M110 111.5L120 111.5M120 108.5L130 108.5M120 111.5L130 111.5M130 108.5L140 108.5M130 111.5L140 111.5M140 108.5L150 108.5M140 111.5L150 111.5M150 111.5L156.5 111.5M156.5 111.5L156.5 100M150 108.5L153.5 108.5M153.5 108.5L153.5 100M180 111.5L173.5 111.5M173.5 111.5L173.5 100M180 108.5L176.5 108.5M176.5 108.5L176.5 100M180 108.5L190 108.5M180 111.5L190 111.5M190 111.5L196.5 111.5M196.5 111.5L196.5 100M190 108.5L193.5 108.5M193.5 108.5L193.5 100M260 111.5L253.5 111.5M253.5 111.5L253.5 100M260 108.5L256.5 108.5M256.5 108.5L256.5 100M260 108.5L270 108.5M260 111.5L270 111.5M270 108.5L280 108.5M270 111.5L280 111.5M280 108.5L290 108.5M280 111.5L290 111.5M290 108.5L300 108.5M290 111.5L300 111.5M300 108.5L310 108.5M300 111.5L310 111.5M310 108.5L320 108.5M310 111.5L320 111.5M320 111.5L326.5 111.5M326.5 111.5L326.5 100M320 108.5L323.5 108.5M323.5 108.5L323.5 100M340 111.5L333.5 111.5M333.5 111.5L333.5 100M340 108.5L336.5 108.5M336.5 108.5L336.5 100M340 108.5L350 108.5M340 111.5L350 111.5M350 108.5L360 108.5M350 111.5L360 111.5M360 108.5L370 108.5M360 111.5L370 111.5M370 108.5L380 108.5M370 111.5L380 111.5M380 108.5L390 108.5M380 111.5L390 111.5M390 108.5L400 108.5M390 111.5L400 111.5M400 111.5L406.5 111.5M406.5 111.5L406.5 100M400 108.5L403.5 108.5M403.5 108.5L403.5 100M420 111.5L413.5 111.5M413.5 111.5L413.5 100M420 108.5L416.5 108.5M416.5 108.5L416.5 100M420 108.5L430 108.5M420 111.5L430 111.5M430 111.5L436.5 111.5M436.5 111.5L436.5 100M430 108.5L433.5 108.5M433.5 108.5L433.5 100M470 111.5L463.5 111.5M463.5 111.5L463.5 100M470 108.5L466.5 108.5M466.5 108.5L466.5 100M470 108.5L480 108.5M470 111.5L480 111.5M480 111.5L486.5 111.5M486.5 111.5L486.5 100M480 108.5L483.5 108.5M483.5 108.5L483.5 100"/><path class="solid" fill="url(#rows)" d="M0 0h60v20.5h-60zM90 0h60v20.5h-60zM170 0h60v20.5h-60zM250 0h70v20.5h-70zM330 0h70v20.5h-70zM410 0h20v20.5h-20zM460 0h20v20.5h-20zM0 20h20v20.5h-20zM50 20h20v20.5h-20zM80 20h20v20.5h-20zM170 20h20v20.5h-20zM220 20h20v20.5h-20zM250 20h20v20.5h-20zM330 20h20v20.5h-20zM410 20h20v20.5h-20zM450 20h20v20.5h-20zM0 40h60v20.5h-60zM80 40h20v20.5h-20zM130 40h30v20.5h-30zM170 40h60v20.5h-60zM250 40h50v20.5h-50zM330 40h50v20.5h-50zM410 40h50v20.5h-50zM0 60h20v20.5h-20zM80 60h20v20.5h-20zM140 60h20v20.5h-20zM170 60h20v20.5h-20zM250 60h20v20.5h-20zM330 60h20v20.5h-20zM410 60h20v20.5h-20zM450 60h20v20.5h-20zM0 80h20v20.5h-20zM90 80h60v20.5h-60zM170 80h20v20.5h-20zM250 80h70v20.5h-70zM330 80h70v20.5h-70zM410 80h20v20.5h-20zM460 80h20v20.5h-20z"/></svg></a>
+    <nav aria-label="Main">
+      <a href="demo/">Try it</a>
+      <a href="how-it-works.html" aria-current="page">How it works</a>
+      <a href="./#install">Install</a>
+      <a href="https://github.com/anmol-kumarr/Pgpeek">GitHub</a>
+    </nav>
+    <h1>How pgpeek works</h1>
+    <p>pgpeek is a small web server that runs on your computer. Your browser talks to it, and it talks to your database.</p>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <figure class="path">
+      <div class="yours">
+        <p>Your computer</p>
+        <div class="stop"><strong>Your browser</strong>Shows the tables and keeps your unsaved edits</div>
+        <div class="link"><code>127.0.0.1:4321</code></div>
+        <div class="stop main-stop"><strong>pgpeek</strong>Turns clicks into queries. The web page is built into it</div>
+      </div>
+      <div class="link out"><span>encrypted if you turn on TLS</span></div>
+      <div class="stop"><strong>Your database</strong>Local, or hosted by Neon, Atlas and others</div>
+      <figcaption>There is nothing else in between: no pgpeek account, no pgpeek server, no tracking.</figcaption>
+    </figure>
+  </div>
+
+  <section class="wrap split">
+    <h2>When you start it</h2>
+    <ol class="steps">
+      <li><h3>It asks which database</h3><p>You paste a URL or answer a few questions. The password is not shown as you type.</p></li>
+      <li><h3>It connects</h3><p>If that fails, it says why and asks again. It keeps your answers, except the password.</p></li>
+      <li><h3>It opens your browser</h3><p>The page asks pgpeek what this kind of database can do, and shows only the tabs and buttons that apply.</p></li>
+    </ol>
+  </section>
+
+  <section class="wrap split">
+    <h2>When you press Save</h2>
+    <div>
+      <ol class="steps">
+        <li><h3>All your edits go together</h3><p>Until this moment they were only in your browser.</p></li>
+        <li><h3>Deletes run first, then updates, then new rows</h3><p>Each update or delete finds its row by primary key, and must change exactly one row.</p></li>
+        <li><h3>All of it is kept, or none of it</h3><p>One failure cancels everything, and your edits stay on the page so you can fix them.</p></li>
+      </ol>
+      <div class="table"><table>
+        <thead><tr><th>Database</th><th>What makes it all or none</th></tr></thead>
+        <tbody>
+          <tr><th>PostgreSQL, MySQL, SQLite</th><td>A transaction. In MySQL, the tables must be InnoDB, which is the default</td></tr>
+          <tr><th>MongoDB</th><td>A transaction on a replica set. On a single server, pgpeek undoes the earlier edits itself</td></tr>
+          <tr><th>Redis</th><td><code>WATCH</code> and <code>MULTI</code>. In a cluster, this works one hash slot at a time</td></tr>
+          <tr><th>Cassandra</th><td>A logged batch</td></tr>
+        </tbody>
+      </table></div>
+      <p class="small after">pgpeek doesn’t notice if someone else changed the same cell after you loaded it. Your value replaces theirs.</p>
+    </div>
+  </section>
+
+  <section class="wrap split">
+    <h2>How it stays quick</h2>
+    <dl class="facts one">
+      <div><dt>One page at a time</dt><dd>It loads 25 to 500 rows, never the whole table. Long values are shortened until you open them.</dd></div>
+      <div><dt>No slow counting</dt><dd>Large tables show an estimated total. Counting filtered rows stops at 100,000.</dd></div>
+      <div><dt>Few trips to the server</dt><dd>A database in another country can take a tenth of a second for each request, so pgpeek sends requests together where it can.</dd></div>
+      <div><dt>Gentle on the server</dt><dd>It opens only a handful of connections. Redis is read in small steps, so other clients are not held up.</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap split">
+    <h2>How it protects your data</h2>
+    <dl class="facts one">
+      <div><dt>Only your computer can reach it</dt><dd>It listens on <code>127.0.0.1</code>, which other machines can’t open. It also refuses requests that come from other websites in your browser.</dd></div>
+      <div><dt>Names and values can’t turn into commands</dt><dd>Values you type in the grid are sent separately from the query. Table and column names are checked against the database first.</dd></div>
+      <div><dt>Read-only mode</dt><dd>With <code>--read-only</code>, the grid can’t save and the editor only reads. It protects against mistakes. For a firm guarantee, connect as a user who only has permission to read.</dd></div>
+      <div><dt>What it does not protect</dt><dd>There is no login, so another user on the same computer could open the page while pgpeek runs. Your last 50 queries are kept in your browser.</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap split">
+    <h2>If you want to change it</h2>
+    <div class="prose">
+      <p>pgpeek is written in Go, and the page is plain JavaScript with no framework. Each database is one file that answers the same set of questions: list the tables, read a page of rows, save changes, run a query.</p>
+      <p>To add a database, write one more of those files. The page usually needs no changes.</p>
+      <p><a href="https://github.com/anmol-kumarr/Pgpeek/blob/main/docs/HOW-IT-WORKS.md">Technical notes for developers, on GitHub</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>Free and open source, under the MIT license.</div>
+    <div>
+      <a href="https://github.com/anmol-kumarr/Pgpeek">Source code</a>
+      <a href="https://github.com/anmol-kumarr/Pgpeek/issues">Report a problem</a>
+      <a href="https://github.com/anmol-kumarr/Pgpeek/blob/main/CONTRIBUTING.md">Contribute</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
